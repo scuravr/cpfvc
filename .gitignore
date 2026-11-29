@@ -1,0 +1,15 @@
+/target/
+
+# 試験用の音声（利用者の声を含むため、リポジトリに入れない）
+/testdata/
+*.wav
+*.flac
+
+# 評価の出力
+/eval/out/
+__pycache__/
+.venv/
+
+# エディタ
+.vscode/
+.idea/

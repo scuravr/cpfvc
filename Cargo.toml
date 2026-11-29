@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/cpfvc-dsp",
+    "crates/cpfvc-cli",
+    "crates/cpfvc-audio",
+    "crates/cpfvc-app",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+authors = ["scura"]
+repository = "https://github.com/scuravr/cpfvc"
+publish = false
+
+[workspace.dependencies]
+cpfvc-dsp = { path = "crates/cpfvc-dsp" }
+cpfvc-audio = { path = "crates/cpfvc-audio" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
