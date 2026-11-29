@@ -1,0 +1,6 @@
+# 品質の評価用（頒布物には含めない）。python3 -m venv eval/.venv && eval/.venv/bin/pip install -r eval/requirements.txt
+numpy
+scipy
+soundfile
+librosa
+praat-parselmouth

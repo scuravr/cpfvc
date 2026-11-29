@@ -1,7 +1,18 @@
 //! CPFVCの信号処理の中核。OSに依存しない。
 //!
 //! 内部の処理は48kHz・モノラル・f32で、[`BLOCK_SIZE`]サンプル単位で行う。
-//! 処理の連鎖（ノイズ除去 → ピッチ・フォルマント）は第1段階で実装する。
+//! 処理の順序は、ノイズ除去（RNNoise）→ ピッチ・フォルマント（Signalsmith Stretch）。
+
+mod delay;
+pub mod denoise;
+mod engine;
+mod ffi;
+pub mod params;
+pub mod shift;
+
+pub use engine::{Engine, convert};
+pub use params::Params;
+pub use shift::ShiftConfig;
 
 /// 内部のサンプルレート（Hz）。
 pub const SAMPLE_RATE: u32 = 48_000;
