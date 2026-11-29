@@ -38,6 +38,8 @@ pub struct Strings {
 
     pub grp_output: &'static str,
     pub chk_monitor: &'static str,
+    pub btn_monitor_on: &'static str,
+    pub btn_monitor_off: &'static str,
     pub chk_send: &'static str,
 
     pub grp_record: &'static str,
@@ -114,7 +116,9 @@ pub const JA: Strings = Strings {
     unit_key: "キー",
 
     grp_output: "出力",
-    chk_monitor: "モニター",
+    chk_monitor: "モニターで聞く",
+    btn_monitor_on: "モニター: オン(&O)",
+    btn_monitor_off: "モニター: オフ(&O)",
     chk_send: "送出",
 
     grp_record: "録音",
@@ -191,7 +195,9 @@ pub const EN: Strings = Strings {
     unit_key: "Keys",
 
     grp_output: "Output",
-    chk_monitor: "Monitor",
+    chk_monitor: "Listen (monitor)",
+    btn_monitor_on: "M&onitor: On",
+    btn_monitor_off: "M&onitor: Off",
     chk_send: "Send",
 
     grp_record: "Recording",

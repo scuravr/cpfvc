@@ -76,6 +76,8 @@ struct Controls {
     cmb_monitor: gui::ComboBox,
     cmb_send: gui::ComboBox,
     btn_start: gui::Button,
+    /// モニターのオン・オフを切り替えるボタン（出力の欄のチェックボックスと連動する）。
+    btn_monitor: gui::Button,
     lbl_state: gui::Label,
 
     lbl_in_level: gui::Label,
@@ -368,7 +370,8 @@ impl App {
             lbl_send: label(&wnd, (20, 82), 80),
             cmb_send: combo(&wnd, (100, 78), 440),
             btn_start: button(&wnd, (8, 118), 110),
-            lbl_state: label(&wnd, (128, 124), 424),
+            btn_monitor: button(&wnd, (124, 118), 140),
+            lbl_state: label(&wnd, (276, 124), 276),
 
             lbl_in_level: label(&wnd, (12, 156), 60),
             pb_in: progress(&wnd, (76, 156), 400),
@@ -630,6 +633,14 @@ impl App {
             .btn_start
             .hwnd()
             .SetWindowText(if running { s.btn_stop } else { s.btn_start })?;
+        self.c
+            .btn_monitor
+            .hwnd()
+            .SetWindowText(if st.settings.monitor.enabled {
+                s.btn_monitor_on
+            } else {
+                s.btn_monitor_off
+            })?;
         self.c.btn_record.hwnd().SetWindowText(if recording {
             s.btn_record_stop
         } else {
@@ -1421,7 +1432,18 @@ impl App {
         self.c.chk_monitor.on().bn_clicked(move || {
             app.st.borrow_mut().settings.monitor.enabled = app.c.chk_monitor.is_checked();
             app.outputs_changed();
-            Ok(())
+            app.update_buttons()
+        });
+        let app = self.clone();
+        self.c.btn_monitor.on().bn_clicked(move || {
+            let enabled = {
+                let mut st = app.st.borrow_mut();
+                st.settings.monitor.enabled = !st.settings.monitor.enabled;
+                st.settings.monitor.enabled
+            };
+            app.c.chk_monitor.set_check(enabled);
+            app.outputs_changed();
+            app.update_buttons()
         });
         let app = self.clone();
         self.c.chk_send.on().bn_clicked(move || {
