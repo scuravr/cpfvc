@@ -8,6 +8,7 @@ pub mod meters;
 pub mod pipeline;
 pub mod probe;
 pub mod recorder;
+pub mod wavfile;
 
 #[cfg(windows)]
 pub mod wasapi_io;

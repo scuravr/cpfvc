@@ -1,9 +1,16 @@
-//! CPFVCの本体（GUI）。第3段階でeframeの画面を実装する。
+//! CPFVC - Classic Pitch-Formant Voice Changer の本体（画面）。
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+// 画面のない環境（Linux）では使わないが、試験のためにビルドする。
+#[cfg_attr(not(windows), allow(dead_code))]
+mod core;
+#[cfg(windows)]
+mod gui;
 
 fn main() {
-    println!(
-        "CPFVC {} - Classic Pitch-Formant Voice Changer (audio backend: {})",
-        env!("CARGO_PKG_VERSION"),
-        cpfvc_audio::backend_name()
-    );
+    #[cfg(windows)]
+    gui::run();
+    #[cfg(not(windows))]
+    eprintln!("CPFVC runs on Windows. On this system, use cpfvc-cli for file conversion.");
 }
