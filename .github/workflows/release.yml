@@ -1,0 +1,84 @@
+name: Release
+
+# v0.1.0のようなタグを付けてpushすると、頒布用のzipを作り、GitHub Releasesに下書きとして置く。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
+      - name: Test
+        run: cargo test --workspace --release
+
+      - name: Build
+        run: cargo build --release -p cpfvc-app
+
+      - name: Assemble the package
+        shell: bash
+        run: |
+          set -eu
+          version=$(cargo metadata --no-deps --format-version 1 | python -c "import sys,json; print([p for p in json.load(sys.stdin)['packages'] if p['name']=='cpfvc-app'][0]['version'])")
+          name="cpfvc-${version}-windows-x64"
+          dir="dist/${name}"
+          mkdir -p "${dir}"
+          cp target/release/cpfvc.exe "${dir}/"
+          cp -r dist-files/presets "${dir}/"
+          # Windowsのメモ帳で読みやすいよう、テキストは改行をCRLFにする。
+          for f in README_ja.txt README_en.txt; do
+            sed 's/$/\r/' "dist-files/${f}" > "${dir}/${f}"
+          done
+          sed 's/$/\r/' LICENSE > "${dir}/LICENSE.txt"
+          sh scripts/third_party_licenses.sh | sed 's/$/\r/' > "${dir}/THIRD_PARTY_LICENSES.txt"
+          echo "NAME=${name}" >> "$GITHUB_ENV"
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          # PowerShell 7のCompress-Archiveは、日本語のファイル名をUTF-8で格納する。
+          Compress-Archive -Path "dist/$env:NAME" -DestinationPath "dist/$env:NAME.zip"
+          $hash = (Get-FileHash "dist/$env:NAME.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $env:NAME.zip" | Out-File -Encoding ascii -NoNewline "dist/$env:NAME.zip.sha256"
+          Get-Content "dist/$env:NAME.zip.sha256"
+
+      - name: Attest build provenance
+        # 非公開のリポジトリでは使えないため、公開してから有効になる。
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/${{ env.NAME }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: |
+            dist/${{ env.NAME }}.zip
+            dist/${{ env.NAME }}.zip.sha256
+
+      - name: Create a draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --draft --title "CPFVC ${VERSION}" \
+            --notes "Windows 10/11 (x64). zipを展開して cpfvc.exe を起動してください。SHA-256は .sha256 のファイルを参照してください。" \
+            "dist/${NAME}.zip" "dist/${NAME}.zip.sha256"

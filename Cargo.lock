@@ -71,7 +71,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "cpfvc-app"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "cpfvc-audio",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "cpfvc-audio"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "cpfvc-dsp",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "cpfvc-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "cpfvc-audio",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "cpfvc-dsp"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "cc",
  "serde",
