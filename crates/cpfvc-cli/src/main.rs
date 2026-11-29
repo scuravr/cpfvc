@@ -13,6 +13,8 @@ Usage:
   cpfvc-cli convert <in.wav> <out.wav> [options]
   cpfvc-cli bench <in.wav> [options]
   cpfvc-cli info [options]
+  cpfvc-cli devices                      (Windows) List audio devices
+  cpfvc-cli live [options] [live options] (Windows) Real-time conversion; press Enter to stop
 
 Options:
   --preset <file.json>   Load parameters from a preset file (other options override it)
@@ -31,6 +33,15 @@ Options:
   --channel <left|right|mix>  Channel to use from a stereo input (default left)
   --format <f32|i24|i16> Output sample format (default f32)
   --write-preset <file>  Also write the effective parameters as a preset file
+
+Live options (Windows):
+  --input <n>            Input device number from `devices` (default: Windows default)
+  --monitor <n>          Monitor output device number (default: Windows default)
+  --send <n>             Additional output device number (default: none)
+  --low-latency          Try the low-latency shared mode (IAudioClient3)
+  --margin <ms>          Extra output buffering in ms (default 5)
+  --record <base>        Record to <base>_wet.wav, <base>_dry.wav and <base>.json
+  --probe                Measure the round-trip latency with clicks (hold the headphones to the mic)
 ";
 
 #[derive(Clone, Copy)]
@@ -54,6 +65,19 @@ struct Options {
     format: Format,
     write_preset: Option<PathBuf>,
     positional: Vec<String>,
+    live: LiveOptions,
+}
+
+#[derive(Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
+struct LiveOptions {
+    input: Option<usize>,
+    monitor: Option<usize>,
+    send: Option<usize>,
+    low_latency: bool,
+    margin_ms: Option<f32>,
+    record: Option<PathBuf>,
+    probe: bool,
 }
 
 fn parse(args: &[String]) -> Result<Options> {
@@ -71,6 +95,7 @@ fn parse(args: &[String]) -> Result<Options> {
         format: Format::F32,
         write_preset: None,
         positional: Vec::new(),
+        live: LiveOptions::default(),
     };
     let mut block: Option<usize> = None;
     let mut interval: Option<usize> = None;
@@ -126,6 +151,13 @@ fn parse(args: &[String]) -> Result<Options> {
                 }
             }
             "--write-preset" => o.write_preset = Some(value(a)?.into()),
+            "--input" => o.live.input = Some(value(a)?.parse()?),
+            "--monitor" => o.live.monitor = Some(value(a)?.parse()?),
+            "--send" => o.live.send = Some(value(a)?.parse()?),
+            "--low-latency" => o.live.low_latency = true,
+            "--margin" => o.live.margin_ms = Some(value(a)?.parse()?),
+            "--record" => o.live.record = Some(value(a)?.into()),
+            "--probe" => o.live.probe = true,
             "-h" | "--help" => {
                 print!("{USAGE}");
                 std::process::exit(0);
@@ -307,10 +339,192 @@ fn main() -> Result<()> {
             eprintln!("{}", describe(&o));
             print_latency(&o);
         }
+        ("devices", []) => live::devices()?,
+        ("live", []) => live::run(&o)?,
         _ => {
             print!("{USAGE}");
             bail!("invalid arguments");
         }
     }
     Ok(())
+}
+
+#[cfg(not(windows))]
+mod live {
+    use anyhow::{Result, bail};
+
+    pub fn devices() -> Result<()> {
+        bail!("`devices` is only available on Windows")
+    }
+
+    pub fn run(_: &super::Options) -> Result<()> {
+        bail!("`live` is only available on Windows")
+    }
+}
+
+#[cfg(windows)]
+mod live {
+    use std::io::BufRead;
+    use std::time::Duration;
+
+    use anyhow::{Context, Result, bail};
+    use cpfvc_audio::meters::to_dbfs;
+    use cpfvc_audio::pipeline::Command;
+    use cpfvc_audio::wasapi_io::{DeviceInfo, InputChannel, Session, SessionConfig, list_devices};
+    use cpfvc_audio::{Recorder, RecordingPaths};
+    use cpfvc_dsp::SAMPLE_RATE;
+    use wasapi::Direction;
+
+    use super::{Channel, Options};
+
+    fn print_list(title: &str, list: &[DeviceInfo]) {
+        println!("{title}:");
+        for (i, d) in list.iter().enumerate() {
+            let mark = if d.is_default { " (default)" } else { "" };
+            println!("  {i}: {}{mark}", d.name);
+        }
+    }
+
+    pub fn devices() -> Result<()> {
+        print_list("Input devices", &list_devices(Direction::Capture)?);
+        print_list("Output devices", &list_devices(Direction::Render)?);
+        Ok(())
+    }
+
+    fn pick(list: &[DeviceInfo], n: Option<usize>, what: &str) -> Result<Option<String>> {
+        match n {
+            None => Ok(None),
+            Some(i) => list
+                .get(i)
+                .map(|d| Some(d.id.clone()))
+                .with_context(|| format!("no {what} device number {i} (see `devices`)")),
+        }
+    }
+
+    pub fn run(o: &Options) -> Result<()> {
+        let inputs = list_devices(Direction::Capture)?;
+        let outputs = list_devices(Direction::Render)?;
+        let config = SessionConfig {
+            input: pick(&inputs, o.live.input, "input")?,
+            monitor: pick(&outputs, o.live.monitor, "output")?,
+            send: pick(&outputs, o.live.send, "output")?,
+            channel: match o.channel {
+                Channel::Left => InputChannel::Left,
+                Channel::Right => InputChannel::Right,
+                Channel::Mix => InputChannel::Mix,
+            },
+            shift: o.config,
+            params: o.params,
+            low_latency: o.live.low_latency,
+            output_margin_ms: o.live.margin_ms.unwrap_or(5.0),
+        };
+        if o.live.send.is_some() && o.live.send == o.live.monitor {
+            bail!("--send and --monitor must be different devices");
+        }
+        eprintln!("{}", super::describe(o));
+        let mut session = Session::start(config)?;
+        let info = session.info().clone();
+        let show = |label: &str, s: &cpfvc_audio::wasapi_io::StreamInfo| {
+            eprintln!(
+                "{label}: {} ({} ch, period {} frames = {:.1} ms, stream latency {:.1} ms, {})",
+                s.name,
+                s.channels,
+                s.period_frames,
+                s.period_frames as f32 * 1000.0 / s.sample_rate.max(1) as f32,
+                s.stream_latency_ms,
+                if s.low_latency {
+                    "low-latency shared mode"
+                } else if s.autoconvert {
+                    "shared mode with format conversion"
+                } else {
+                    "shared mode"
+                }
+            );
+        };
+        show("input", &info.input);
+        if let Some(m) = &info.monitor {
+            show("monitor", m);
+        }
+        if let Some(s) = &info.send {
+            show("send", s);
+        }
+        let ms = |samples: usize| samples as f32 * 1000.0 / SAMPLE_RATE as f32;
+        eprintln!(
+            "processing latency {:.1} ms, output buffer {:.1} ms, estimated round trip {:.1} ms",
+            ms(info.processing_latency_samples),
+            ms(info.output_buffer_samples),
+            info.estimated_latency_ms()
+        );
+
+        let mut recorder = None;
+        if let Some(base) = &o.live.record {
+            let with = |suffix: &str| {
+                let mut p = base.clone().into_os_string();
+                p.push(suffix);
+                std::path::PathBuf::from(p)
+            };
+            let (r, cmd) = Recorder::start(
+                o.config,
+                RecordingPaths {
+                    wet: with("_wet.wav"),
+                    dry: Some(with("_dry.wav")),
+                    params: Some(with(".json")),
+                },
+            );
+            session.send(cmd);
+            recorder = Some(r);
+            eprintln!("recording to {}_wet.wav / _dry.wav", base.display());
+        }
+        if o.live.probe {
+            session.send(Command::Probe(true));
+            eprintln!("measuring latency: hold the headphones close to the microphone");
+        }
+
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = std::io::stdin().lock().read_line(&mut line);
+            let _ = stop_tx.send(());
+        });
+        eprintln!("running; press Enter to stop");
+        loop {
+            if stop_rx.recv_timeout(Duration::from_secs(1)).is_ok() {
+                break;
+            }
+            if let Some(e) = session.error() {
+                eprintln!("stopped: {e}");
+                break;
+            }
+            let m = session.meters().take();
+            let mut line = format!(
+                "in {:6.1} dBFS | out {:6.1} dBFS | process max {:5.2} ms | dropped out {} rec {}",
+                to_dbfs(m.input_peak),
+                to_dbfs(m.output_peak),
+                m.process_ms_max,
+                m.output_dropped,
+                m.record_dropped
+            );
+            if o.live.probe {
+                let device_ms = ms(m.probe_latency_samples as usize);
+                line += &format!(
+                    " | measured: devices {:.1} ms, total {:.1} ms (n={}, failed {})",
+                    device_ms,
+                    device_ms + ms(info.processing_latency_samples),
+                    m.probe_count,
+                    m.probe_failures
+                );
+            }
+            eprintln!("{line}");
+        }
+        if let Some(r) = recorder {
+            session.send(Command::StopRecording);
+            let summary = r.join()?;
+            eprintln!(
+                "recorded {:.1} s",
+                summary.samples as f64 / SAMPLE_RATE as f64
+            );
+        }
+        session.stop();
+        Ok(())
+    }
 }

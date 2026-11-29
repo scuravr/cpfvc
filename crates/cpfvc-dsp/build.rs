@@ -4,6 +4,12 @@
 //! CPUによって結果が変わらないようにし、リアルタイムとファイル変換の一致を保つため。
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=CPFVC_SKIP_NATIVE");
+    // 型の検査だけを行うとき（Linuxから`cargo check --target x86_64-pc-windows-msvc`）は、
+    // そのターゲットのCコンパイラがないため、ネイティブのソースのビルドを省く。リンクはできない。
+    if std::env::var_os("CPFVC_SKIP_NATIVE").is_some() {
+        return;
+    }
     let native = std::path::Path::new("native");
     let rnnoise = native.join("rnnoise");
     let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();

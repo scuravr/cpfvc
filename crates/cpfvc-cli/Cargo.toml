@@ -15,3 +15,7 @@ cpfvc-dsp.workspace = true
 hound = "3.5.1"
 rubato = "5"
 serde_json = "1.0.154"
+
+[target."cfg(windows)".dependencies]
+cpfvc-audio.workspace = true
+wasapi = "0.28.0"

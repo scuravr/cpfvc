@@ -68,7 +68,13 @@ dependencies = [
 name = "cpfvc-audio"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
+ "cpfvc-dsp",
+ "hound",
+ "rtrb",
+ "serde_json",
  "wasapi",
+ "windows",
 ]
 
 [[package]]
@@ -76,10 +82,12 @@ name = "cpfvc-cli"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "cpfvc-audio",
  "cpfvc-dsp",
  "hound",
  "rubato",
  "serde_json",
+ "wasapi",
 ]
 
 [[package]]
@@ -183,6 +191,12 @@ checksum = "538895ccf2006b473aafbe8d72770e21038961ab67aae34f3c577485fc703a7d"
 dependencies = [
  "rustfft",
 ]
+
+[[package]]
+name = "rtrb"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
 
 [[package]]
 name = "rubato"

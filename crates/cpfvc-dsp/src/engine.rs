@@ -9,8 +9,11 @@ use crate::denoise::{DENOISE_LATENCY, Denoiser};
 use crate::params::Params;
 use crate::shift::{ShiftConfig, Shifter};
 
-/// 1ブロック単位の処理。
-struct BlockProcessor {
+/// 1ブロック（480サンプル）単位の処理。切り直しの遅延を持たない。
+///
+/// リアルタイムの経路では、入力が480サンプルたまるたびに[`Processor::process`]を呼ぶ。
+/// 出力は入力から[`Processor::latency`]サンプル遅れる。
+pub struct Processor {
     denoiser: Denoiser,
     denoise_dry: Delay,
     shifter: Shifter,
@@ -23,8 +26,8 @@ struct BlockProcessor {
     mid: [f32; BLOCK_SIZE],
 }
 
-impl BlockProcessor {
-    fn new(config: ShiftConfig, params: &Params) -> Self {
+impl Processor {
+    pub fn new(config: ShiftConfig, params: &Params) -> Self {
         let shifter = Shifter::new(config);
         let shift_latency = shifter.latency();
         let mut p = Self {
@@ -43,11 +46,11 @@ impl BlockProcessor {
         p
     }
 
-    fn latency(&self) -> usize {
+    pub fn latency(&self) -> usize {
         DENOISE_LATENCY + self.shifter.latency()
     }
 
-    fn reset(&mut self) {
+    pub fn reset(&mut self) {
         self.denoiser.reset();
         self.denoise_dry.reset();
         self.shifter.reset();
@@ -58,7 +61,7 @@ impl BlockProcessor {
         self.shift_mix = if self.params.shift_active() { 1.0 } else { 0.0 };
     }
 
-    fn set_params(&mut self, params: &Params) {
+    pub fn set_params(&mut self, params: &Params) {
         self.params = params.sanitized();
         self.apply_shift_params();
     }
@@ -72,7 +75,7 @@ impl BlockProcessor {
         );
     }
 
-    fn process(&mut self, input: &[f32; BLOCK_SIZE], output: &mut [f32; BLOCK_SIZE]) {
+    pub fn process(&mut self, input: &[f32; BLOCK_SIZE], output: &mut [f32; BLOCK_SIZE]) {
         // ノイズ除去。オフでもRNNoiseは動かし続け、切り替えたときに状態が古くならないようにする。
         self.denoiser.process(input, &mut self.wet);
         self.denoise_dry.process(input, &mut self.dry);
@@ -106,7 +109,7 @@ fn crossfade(dry: &[f32], wet: &[f32], from: f32, to: f32, out: &mut [f32]) {
 
 /// 任意の長さの入力を受け取って処理する。出力は入力と同じ長さで、[`Engine::latency`]だけ遅れる。
 pub struct Engine {
-    block: BlockProcessor,
+    block: Processor,
     pending: Option<Params>,
     in_buf: [f32; BLOCK_SIZE],
     out_buf: [f32; BLOCK_SIZE],
@@ -116,7 +119,7 @@ pub struct Engine {
 impl Engine {
     pub fn new(config: ShiftConfig, params: &Params) -> Self {
         Self {
-            block: BlockProcessor::new(config, params),
+            block: Processor::new(config, params),
             pending: None,
             in_buf: [0.0; BLOCK_SIZE],
             out_buf: [0.0; BLOCK_SIZE],
@@ -132,7 +135,7 @@ impl Engine {
 
     /// 次のブロックの境界からパラメータを反映する。
     pub fn set_params(&mut self, params: &Params) {
-        self.pending = Some(params.clone());
+        self.pending = Some(*params);
     }
 
     /// 現在のパラメータのまま、内部の状態を作成直後と同じに戻す。

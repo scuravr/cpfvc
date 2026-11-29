@@ -10,7 +10,7 @@ mod ffi;
 pub mod params;
 pub mod shift;
 
-pub use engine::{Engine, convert};
+pub use engine::{Engine, Processor, convert};
 pub use params::Params;
 pub use shift::ShiftConfig;
 

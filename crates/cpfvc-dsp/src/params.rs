@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// ピッチとフォルマントの範囲（半音）。
 pub const SEMITONE_RANGE: f32 = 24.0;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DenoiseParams {
     pub enabled: bool,
@@ -22,7 +22,7 @@ impl Default for DenoiseParams {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShiftParams {
     pub enabled: bool,
@@ -40,7 +40,7 @@ impl Default for ShiftParams {
 }
 
 /// 声に合わせた調整。プリセットに保存する。
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VoiceParams {
     /// 変換前の声の高さの目安（Hz）。フォルマントの解析に使う。0なら自動で推定する。
@@ -61,7 +61,7 @@ impl Default for VoiceParams {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Params {
     pub denoise: DenoiseParams,
