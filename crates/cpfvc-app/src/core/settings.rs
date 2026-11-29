@@ -31,6 +31,17 @@ pub enum Channel {
     Mix,
 }
 
+/// 録音とファイル変換の保存の形式。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SaveFormat {
+    /// 32bit浮動小数点（既定）。ファイル変換の結果と録音が、サンプル単位で一致する。
+    #[default]
+    F32,
+    /// 24bit整数。
+    I24,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OutputSettings {
@@ -65,6 +76,7 @@ pub struct Settings {
     /// 録音の保存先（Noneはexeと同じフォルダの`recordings`）。
     pub record_dir: Option<PathBuf>,
     pub record_dry: bool,
+    pub save_format: SaveFormat,
     pub params: Params,
     /// 最後に読み込んだ、または保存したプリセットの名前。
     pub preset: Option<String>,
@@ -88,6 +100,7 @@ impl Default for Settings {
             unit: Unit::Percent,
             record_dir: None,
             record_dry: true,
+            save_format: SaveFormat::F32,
             params,
             preset: None,
         }

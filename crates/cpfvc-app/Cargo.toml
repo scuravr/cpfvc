@@ -31,3 +31,4 @@ tempfile = "3.27.0"
 
 [build-dependencies]
 embed-manifest = "1.5"
+winresource = "0.1"

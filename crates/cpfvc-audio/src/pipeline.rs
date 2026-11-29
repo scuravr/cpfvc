@@ -233,11 +233,15 @@ impl Pipeline {
     fn stop_recording(&mut self) {
         if let Some(r) = self.recording.take() {
             let Recording { mut queue, pool } = r;
-            // 停止を必ず伝える。キューが満杯なら空くまで待つ（録音のスレッドは常に読み出している）。
+            // 停止を伝える。録音のスレッドが終わっている（キューが手放された）か、キューが満杯のまま
+            // 空かないときはあきらめる（録音のスレッドは停止の印でも終わるため、無限に待たない）。
             let mut item = RecItem::Stop(pool);
-            loop {
+            for _ in 0..1000 {
+                if queue.is_abandoned() {
+                    break;
+                }
                 match queue.push(item) {
-                    Ok(()) => break,
+                    Ok(()) => return,
                     Err(rtrb::PushError::Full(back)) => {
                         item = back;
                         std::thread::yield_now();

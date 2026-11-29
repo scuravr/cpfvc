@@ -26,10 +26,10 @@ jobs:
           tool: cargo-about
 
       - name: Test
-        run: cargo test --workspace --release
+        run: cargo test --workspace --release --locked
 
       - name: Build
-        run: cargo build --release -p cpfvc-app
+        run: cargo build --release --locked -p cpfvc-app
 
       - name: Assemble the package
         shell: bash
@@ -41,12 +41,14 @@ jobs:
           mkdir -p "${dir}"
           cp target/release/cpfvc.exe "${dir}/"
           cp -r dist-files/presets "${dir}/"
-          # Windowsのメモ帳で読みやすいよう、テキストは改行をCRLFにする。
+          # Windowsのメモ帳で読みやすいよう、テキストは改行をCRLFにする（すでにCRLFでも二重にしない）。
+          # READMEには、古いメモ帳でも日本語を読めるようにBOMを付ける。
+          crlf() { sed 's/\r$//; s/$/\r/'; }
           for f in README_ja.txt README_en.txt; do
-            sed 's/$/\r/' "dist-files/${f}" > "${dir}/${f}"
+            { printf '\357\273\277'; crlf < "dist-files/${f}"; } > "${dir}/${f}"
           done
-          sed 's/$/\r/' LICENSE > "${dir}/LICENSE.txt"
-          sh scripts/third_party_licenses.sh | sed 's/$/\r/' > "${dir}/THIRD_PARTY_LICENSES.txt"
+          crlf < LICENSE > "${dir}/LICENSE.txt"
+          sh scripts/third_party_licenses.sh | crlf > "${dir}/THIRD_PARTY_LICENSES.txt"
           echo "NAME=${name}" >> "$GITHUB_ENV"
           echo "VERSION=${version}" >> "$GITHUB_ENV"
 

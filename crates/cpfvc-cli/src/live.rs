@@ -242,8 +242,9 @@ fn run_session(
     let mut analyzer = None;
     if spec.probe {
         let (tx, rx) = rtrb::RingBuffer::<f32>::new(SAMPLE_RATE as usize * 4);
-        session.send(Command::Probe(Some(tx)));
+        // 解析の側を先に作る（測定の信号をこのスレッドで作り、音声のスレッドで確保しないため）。
         analyzer = Some(cpfvc_audio::probe::ProbeAnalyzer::new(rx));
+        session.send(Command::Probe(Some(tx)));
     }
 
     let mut cpu = CpuMeter::new();

@@ -23,6 +23,11 @@ use crate::drift::DriftCompensator;
 use crate::meters::Meters;
 use crate::pipeline::{Command, Pipeline};
 
+/// 出力のデバイスのバッファに保つ周期の数。バッファの全長まで書くと、その分だけ遅延が増える。
+const OUTPUT_PERIODS: usize = 2;
+/// イベントがこの回数続けて来なければ（200ms×15＝3秒）、デバイスが止まったとみなす。
+const MAX_TIMEOUTS: u32 = 15;
+
 #[derive(Clone, Debug)]
 pub struct DeviceInfo {
     pub id: String,
@@ -80,8 +85,11 @@ impl SessionInfo {
     /// 計算上の往復の遅延（ミリ秒）。デバイスが報告する遅延、処理の遅延、出力のリングバッファの分の和。
     pub fn estimated_latency_ms(&self) -> f32 {
         let ms = |samples: usize| samples as f32 * 1000.0 / SAMPLE_RATE as f32;
+        // 出力のデバイスのバッファには、最大で2周期分を保つ（render_loop）。
         let out = self.monitor.as_ref().map_or(0.0, |m| {
-            m.stream_latency_ms + m.period_frames as f32 * 1000.0 / m.sample_rate.max(1) as f32
+            m.stream_latency_ms
+                + OUTPUT_PERIODS as f32 * m.period_frames as f32 * 1000.0
+                    / m.sample_rate.max(1) as f32
         });
         self.input.stream_latency_ms
             + self.input.period_frames as f32 * 1000.0 / self.input.sample_rate.max(1) as f32
@@ -263,19 +271,26 @@ impl Session {
             } else {
                 send_tx = Some(tx);
             }
-            let stop = stop.clone();
+            let thread_stop = stop.clone();
             let error = error.clone();
             let low_latency = config.low_latency;
-            threads.push(
-                std::thread::Builder::new()
-                    .name(format!("cpfvc-{role}"))
-                    .spawn(move || {
-                        if let Err(e) = render_loop(id, low_latency, rx, target, &stop) {
-                            *error.lock().unwrap() = Some(format!("{role}: {e:#}"));
-                            stop.store(true, Ordering::Relaxed);
-                        }
-                    })?,
-            );
+            let spawned = std::thread::Builder::new()
+                .name(format!("cpfvc-{role}"))
+                .spawn(move || {
+                    if let Err(e) = render_loop(id, low_latency, rx, target, &thread_stop) {
+                        *error.lock().unwrap() = Some(format!("{role}: {e:#}"));
+                        thread_stop.store(true, Ordering::Relaxed);
+                    }
+                });
+            match spawned {
+                Ok(t) => threads.push(t),
+                Err(e) => {
+                    // 先に起動したスレッドを止めてから戻る。
+                    stop.store(true, Ordering::Relaxed);
+                    threads.into_iter().for_each(|t| drop(t.join()));
+                    return Err(e.into());
+                }
+            }
         }
 
         let pipeline = Pipeline::new(
@@ -288,21 +303,27 @@ impl Session {
         );
         let processing_latency_samples = pipeline.processing_latency();
         {
-            let stop = stop.clone();
+            let thread_stop = stop.clone();
             let error = error.clone();
             let id = config.input.clone();
             let channel = config.channel;
             let low_latency = config.low_latency;
-            threads.push(
-                std::thread::Builder::new()
-                    .name("cpfvc-input".into())
-                    .spawn(move || {
-                        if let Err(e) = capture_loop(id, low_latency, channel, pipeline, &stop) {
-                            *error.lock().unwrap() = Some(format!("input: {e:#}"));
-                            stop.store(true, Ordering::Relaxed);
-                        }
-                    })?,
-            );
+            let spawned = std::thread::Builder::new()
+                .name("cpfvc-input".into())
+                .spawn(move || {
+                    if let Err(e) = capture_loop(id, low_latency, channel, pipeline, &thread_stop) {
+                        *error.lock().unwrap() = Some(format!("input: {e:#}"));
+                        thread_stop.store(true, Ordering::Relaxed);
+                    }
+                });
+            match spawned {
+                Ok(t) => threads.push(t),
+                Err(e) => {
+                    stop.store(true, Ordering::Relaxed);
+                    threads.into_iter().for_each(|t| drop(t.join()));
+                    return Err(e.into());
+                }
+            }
         }
 
         Ok(Session {
@@ -382,9 +403,16 @@ fn capture_loop(
     let mut mono = vec![0.0f32; max_frames];
     client.start_stream()?;
 
+    let mut timeouts = 0u32;
     while !stop.load(Ordering::Relaxed) {
         if event.wait_for_event(200).is_err() {
-            continue;
+            // イベントが来なくても、デバイスが外れていればここでエラーになる。
+            timeouts += 1;
+            if timeouts >= MAX_TIMEOUTS {
+                return Err(anyhow!("the input device stopped sending audio"));
+            }
+        } else {
+            timeouts = 0;
         }
         while let Some(frames) = capture.get_next_packet_size()? {
             if frames == 0 {
@@ -431,7 +459,7 @@ fn render_loop(
     let _ = wasapi::initialize_mta();
     boost_thread_priority();
     let device = find_device(Direction::Render, id.as_deref())?;
-    let (client, format, _) = open_shared(&device, Direction::Render, low_latency)?;
+    let (client, format, info) = open_shared(&device, Direction::Render, low_latency)?;
     let channels = format.get_nchannels().max(1) as usize;
     let block_align = format.get_blockalign() as usize;
     let event = client.set_get_eventhandle()?;
@@ -441,14 +469,24 @@ fn render_loop(
     let mut mono = vec![0.0f32; buffer_frames];
     let mut bytes = vec![0u8; buffer_frames * block_align];
 
-    // 最初は無音で埋めてから始める。
-    render.write_to_device(&bytes[..buffer_frames * block_align], None)?;
+    // デバイスのバッファには最大で2周期分だけを保つ。全長まで書くと、その分だけ遅延が増える。
+    let period = (info.period_frames as usize).clamp(1, buffer_frames);
+    let keep = (period * OUTPUT_PERIODS).min(buffer_frames);
+    // 最初は1周期分の無音を書いてから始める。
+    render.write_to_device(&bytes[..period * block_align], None)?;
     client.start_stream()?;
+    let mut timeouts = 0u32;
     while !stop.load(Ordering::Relaxed) {
         if event.wait_for_event(200).is_err() {
-            continue;
+            timeouts += 1;
+            if timeouts >= MAX_TIMEOUTS {
+                return Err(anyhow!("the output device stopped requesting audio"));
+            }
+        } else {
+            timeouts = 0;
         }
-        let frames = client.get_available_space_in_frames()? as usize;
+        let padding = client.get_current_padding()? as usize;
+        let frames = keep.saturating_sub(padding);
         if frames == 0 {
             continue;
         }

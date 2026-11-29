@@ -60,7 +60,8 @@ Settings and removal
 --------------------
 Settings (settings.json) and presets (the presets folder) are saved next to cpfvc.exe.
 Nothing is written to the registry. To remove CPFVC, just delete the folder.
-(Windows may keep its own per-app volume settings for the volume mixer.)
+(Windows may keep its own per-app volume settings for the volume mixer and the history of
+file dialogs.)
 
 If cpfvc.exe is placed in a folder you cannot write to (such as Program Files), it runs
 without saving settings.

@@ -156,3 +156,37 @@ fn monitor_output_follows_the_processor_without_extra_delay() {
     assert_eq!(out.len(), input.len());
     assert_eq!(out[latency..], input[..input.len() - latency]);
 }
+
+#[test]
+fn recording_finishes_even_if_the_audio_thread_stops_delivering() {
+    // 入力のデバイスが止まり、音声のスレッドが停止の指示を処理しない状況。
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("recording_stalled");
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = ShiftConfig::default();
+    let params = voice_params();
+    let (mut commands, command_rx) = RingBuffer::<Command>::new(16);
+    let meters = Arc::new(Meters::default());
+    let mut pipeline = Pipeline::new(config, params, command_rx, meters, None, None);
+    let (recorder, cmd) = Recorder::start(
+        config,
+        RecordingPaths {
+            wet: dir.join("wet.wav"),
+            dry: Some(dir.join("dry.wav")),
+            params: None,
+        },
+    );
+    assert!(commands.push(cmd).is_ok());
+    let input = test_signal(1.0);
+    pipeline.push_input(&input);
+    // ここで入力が止まる。停止の指示はキューに入るが、音声のスレッドは処理しない。
+    assert!(commands.push(Command::StopRecording).is_ok());
+    let started = std::time::Instant::now();
+    let summary = recorder.finish().unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert_eq!(summary.samples as usize, input.len() / 480 * 480);
+    let dry = read_wav(&dir.join("dry.wav"));
+    let wet = read_wav(&dir.join("wet.wav"));
+    assert_eq!(dry.len(), wet.len());
+    assert_eq!(wet, convert(config, &params, &dry));
+    drop(pipeline);
+}

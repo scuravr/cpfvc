@@ -55,6 +55,13 @@ impl Meters {
         self.process_us_max.fetch_max(us, Ordering::Relaxed);
     }
 
+    /// 遅延の測定の結果を消す（測定をやり直すとき）。
+    pub fn reset_probe(&self) {
+        self.probe_latency.store(0, Ordering::Relaxed);
+        self.probe_count.store(0, Ordering::Relaxed);
+        self.probe_failures.store(0, Ordering::Relaxed);
+    }
+
     pub fn take(&self) -> MeterSnapshot {
         MeterSnapshot {
             input_peak: take_f32(&self.input_peak),

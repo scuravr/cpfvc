@@ -1,0 +1,5 @@
+# 改行はLFに固定する（WindowsのCIでチェックアウトしても、スクリプトやテキストがCRLFにならないように）。
+* text=auto eol=lf
+*.wav binary
+*.exe binary
+*.zip binary

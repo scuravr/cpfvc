@@ -28,7 +28,14 @@ const SWEEP_FROM_HZ: f32 = 300.0;
 const SWEEP_TO_HZ: f32 = 4000.0;
 
 /// 300Hzから4kHzへ直線的に上がるスイープ音（両端をハン窓の半分でフェードする）。
-pub fn burst() -> Vec<f32> {
+/// 最初の呼び出しで一度だけ作る。音声のスレッドでメモリを確保しないよう、
+/// [`ProbeAnalyzer::new`]（画面などのスレッド）で先に作られる。
+pub fn burst() -> &'static [f32] {
+    static BURST: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    BURST.get_or_init(make_burst)
+}
+
+fn make_burst() -> Vec<f32> {
     let sr = cpfvc_dsp::SAMPLE_RATE as f32;
     let dur = BURST_LEN as f32 / sr;
     let k = (SWEEP_TO_HZ - SWEEP_FROM_HZ) / dur;
@@ -51,7 +58,7 @@ pub fn burst() -> Vec<f32> {
 /// 音声のスレッドの側。出力をバーストと無音で置き換え、入力を解析のスレッドへ写す。
 pub struct ProbeEmitter {
     queue: Producer<f32>,
-    burst: Vec<f32>,
+    burst: &'static [f32],
     /// 測定を始めてから受け取った入力の数。
     t: usize,
     /// 出しているバーストの位置（Noneなら出していない）。
@@ -107,7 +114,7 @@ impl ProbeEmitter {
 /// 解析のスレッドの側。入力の列を受け取り、各バーストの往復の遅延を求める。
 pub struct ProbeAnalyzer {
     queue: Consumer<f32>,
-    burst: Vec<f32>,
+    burst: &'static [f32],
     buf: Vec<f32>,
     /// buf[0]の、入力の通し番号。
     buf_start: usize,
@@ -175,7 +182,7 @@ impl ProbeAnalyzer {
         let mut scores = Vec::with_capacity(MAX_LAG);
         for lag in 0..MAX_LAG {
             let w = &segment[lag..lag + BURST_LEN];
-            let c: f32 = w.iter().zip(&self.burst).map(|(a, b)| a * b).sum();
+            let c: f32 = w.iter().zip(self.burst).map(|(a, b)| a * b).sum();
             scores.push((c / energy).abs());
         }
         let (best, &peak) = scores
@@ -195,6 +202,25 @@ impl ProbeAnalyzer {
         } else {
             ProbeResult::NotFound
         }
+    }
+
+    /// 別のスレッドで解析を続ける。音声のスレッドが測定をやめてキューを手放すと終わる。
+    /// 相互相関の計算は重い（1回あたり数千万回の積和）ので、画面のスレッドでは行わない。
+    pub fn spawn(mut self, meters: std::sync::Arc<Meters>) -> std::thread::JoinHandle<()> {
+        std::thread::Builder::new()
+            .name("cpfvc-probe".into())
+            .spawn(move || {
+                loop {
+                    let abandoned = self.queue.is_abandoned();
+                    let new = self.poll();
+                    self.publish(&new, &meters);
+                    if abandoned {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+            })
+            .expect("spawn probe thread")
     }
 
     /// 結果をレベルの共有の値へ書く（画面に表示するため）。

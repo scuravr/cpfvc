@@ -80,7 +80,7 @@ impl DriftCompensator {
             }
             self.overruns += 1;
         }
-        self.update_ratio(ring.slots());
+        self.update_ratio(ring.slots(), out.len());
 
         for i in 0..out.len() {
             self.frac += self.ratio;
@@ -101,16 +101,19 @@ impl DriftCompensator {
         }
     }
 
-    fn update_ratio(&mut self, level: usize) {
+    /// `frames`は、今回読み出す量。係数は480サンプルごとに呼ぶ場合の値で、呼び出しの間隔に比例させる
+    /// （デバイスの周期が短くても、時間あたりの効き方を同じにするため）。
+    fn update_ratio(&mut self, level: usize, frames: usize) {
+        let k = (frames as f64 / 480.0).clamp(0.01, 4.0);
         // 比例・積分の制御。誤差は目標に対する比。数秒かけて目標に寄せる程度の弱い制御にする。
-        self.smoothed_level += (level as f64 - self.smoothed_level) * 0.02;
+        self.smoothed_level += (level as f64 - self.smoothed_level) * (0.02 * k).min(1.0);
         let err = (self.smoothed_level - self.target as f64) / self.target as f64;
         // 残量は読み出しの速さの積分で動くため、比例と積分の係数は減衰比が0.7前後になるように選んでいる
         // （480サンプルずつ読む場合、ずれを約30秒の時定数で吸収する）。積分を強くすると発振する。
-        self.integral = (self.integral + err * 1e-5).clamp(-MAX_DEVIATION, MAX_DEVIATION);
+        self.integral = (self.integral + err * 1e-5 * k).clamp(-MAX_DEVIATION, MAX_DEVIATION);
         let want = 1.0 + 6e-3 * err + self.integral;
         // 急に変えると音の高さが揺れるので、少しずつ近づける。
-        self.ratio += (want - self.ratio) * 0.05;
+        self.ratio += (want - self.ratio) * (0.05 * k).min(1.0);
         self.ratio = self.ratio.clamp(1.0 - MAX_DEVIATION, 1.0 + MAX_DEVIATION);
     }
 }
@@ -190,6 +193,39 @@ mod tests {
         let tail = &levels[levels.len() - 1000..];
         let avg = tail.iter().sum::<usize>() as f64 / tail.len() as f64;
         assert!((avg - 960.0).abs() < 300.0, "level settled at {avg}");
+    }
+
+    #[test]
+    fn behaves_the_same_with_a_short_device_period() {
+        // 出力が128フレームずつ読む（低遅延の共有モード）場合も、同じように収束する。
+        let (mut prod, mut cons) = RingBuffer::<f32>::new(48_000);
+        let mut dc = DriftCompensator::new(960);
+        let mut produced = 0.0f64;
+        let mut consumed = 0.0f64;
+        let mut out = vec![0.0; 256];
+        let mut ratios = Vec::new();
+        // 時間軸は出力の1周期（128フレーム）ごと。入力は10msごとに480サンプルずつ届く。
+        let mut in_clock = 0.0f64;
+        for _ in 0..(120 * 48_000 / 128) {
+            in_clock += 128.0;
+            while in_clock >= 480.0 {
+                in_clock -= 480.0;
+                produced += 480.0;
+            }
+            while produced >= 1.0 && prod.slots() > 0 {
+                prod.push(0.0).unwrap();
+                produced -= 1.0;
+            }
+            consumed += 128.0 * 1.001;
+            let n = consumed as usize;
+            consumed -= n as f64;
+            dc.fill(&mut cons, &mut out[..n]);
+            ratios.push(dc.ratio());
+        }
+        assert_eq!(dc.underruns(), 0);
+        let r = &ratios[ratios.len() - 3000..];
+        let mean = r.iter().sum::<f64>() / r.len() as f64;
+        assert!((mean - 1.0 / 1.001).abs() < 1e-4, "mean ratio {mean}");
     }
 
     #[test]

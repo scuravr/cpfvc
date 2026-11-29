@@ -32,9 +32,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-      - run: cargo build --release -p cpfvc-app -p cpfvc-cli
+      # 画面とWASAPIのコードはWindowsでしかビルドされないので、ここでclippyをかける。
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p cpfvc-app -p cpfvc-cli
       - name: Check that the exe does not depend on the VC++ runtime DLLs
         shell: pwsh
         run: |
