@@ -49,11 +49,14 @@ pub struct VoiceParams {
     pub tonality_limit_hz: f32,
 }
 
+/// 既定は、利用者の声での聴き比べ（2026-11-29）で最もよかった設定（声の高さ160Hzに固定、tonalityなし）。
+/// 自動の推定（0）より、固定したほうが「カエルのような声」が軽くなった。
+/// tonalityを有効にすると、高音側にビリビリとした違和感が出た。
 impl Default for VoiceParams {
     fn default() -> Self {
         Self {
-            f0_hz: 0.0,
-            tonality_limit_hz: 4000.0,
+            f0_hz: 160.0,
+            tonality_limit_hz: 0.0,
         }
     }
 }

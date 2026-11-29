@@ -22,11 +22,11 @@ Options:
   --no-formant           Turn formant shift off (formants are preserved)
   --pitch-percent <p>    Pitch as a frequency ratio in percent (100 = no change, 178 = +10 semitones)
   --formant-percent <p>  Formant as a frequency ratio in percent
-  --voice-f0 <Hz>        Typical pitch of the input voice, used for formant analysis (0 = auto)
-  --tonality <Hz>        Harmonics above this are treated for naturalness (0 = off, default 4000)
+  --voice-f0 <Hz>        Typical pitch of the input voice, used for formant analysis (0 = auto, default 160)
+  --tonality <Hz>        Harmonics above this are treated for naturalness (0 = off, default off)
   --no-denoise           Turn noise suppression off
   --strength <0..1>      Noise suppression strength (default 1)
-  --block <samples>      Window length of the pitch/formant engine (default 2560)
+  --block <samples>      Window length of the pitch/formant engine (default 3072)
   --interval <samples>   Window interval of the pitch/formant engine (default block/4)
   --channel <left|right|mix>  Channel to use from a stereo input (default left)
   --format <f32|i24|i16> Output sample format (default f32)
