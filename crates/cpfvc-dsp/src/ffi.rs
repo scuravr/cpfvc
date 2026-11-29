@@ -29,7 +29,11 @@ unsafe extern "C" {
     pub fn cpfvc_stretch_reset(s: *mut CpfvcStretch);
     pub fn cpfvc_stretch_input_latency(s: *const CpfvcStretch) -> c_int;
     pub fn cpfvc_stretch_output_latency(s: *const CpfvcStretch) -> c_int;
-    pub fn cpfvc_stretch_set_transpose_semitones(s: *mut CpfvcStretch, semitones: c_float);
+    pub fn cpfvc_stretch_set_transpose_semitones(
+        s: *mut CpfvcStretch,
+        semitones: c_float,
+        tonality_limit_normalized: c_float,
+    );
     pub fn cpfvc_stretch_set_formant_semitones(s: *mut CpfvcStretch, semitones: c_float);
     pub fn cpfvc_stretch_set_formant_base(s: *mut CpfvcStretch, base_freq_normalized: c_float);
     pub fn cpfvc_stretch_process(

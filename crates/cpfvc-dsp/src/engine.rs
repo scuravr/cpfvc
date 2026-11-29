@@ -67,6 +67,8 @@ impl BlockProcessor {
         self.shifter.set(
             self.params.effective_pitch(),
             self.params.effective_formant(),
+            self.params.voice.tonality_limit_hz,
+            self.params.voice.f0_hz,
         );
     }
 

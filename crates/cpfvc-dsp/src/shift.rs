@@ -60,12 +60,26 @@ impl Shifter {
     }
 
     /// ピッチ（半音）とフォルマント（半音）を設定する。フォルマントはピッチと独立に動く。
-    pub fn set(&mut self, pitch_semitones: f32, formant_semitones: f32) {
+    ///
+    /// - `tonality_limit_hz`: この周波数より上の倍音は自然さを優先して扱う。0なら無効
+    /// - `voice_f0_hz`: フォルマントの解析に使う声の高さの目安。0なら自動で推定する
+    pub fn set(
+        &mut self,
+        pitch_semitones: f32,
+        formant_semitones: f32,
+        tonality_limit_hz: f32,
+        voice_f0_hz: f32,
+    ) {
+        let sr = crate::SAMPLE_RATE as f32;
         // SAFETY: innerは有効なポインタ。
         unsafe {
-            ffi::cpfvc_stretch_set_transpose_semitones(self.inner, pitch_semitones);
+            ffi::cpfvc_stretch_set_transpose_semitones(
+                self.inner,
+                pitch_semitones,
+                tonality_limit_hz / sr,
+            );
             ffi::cpfvc_stretch_set_formant_semitones(self.inner, formant_semitones);
-            ffi::cpfvc_stretch_set_formant_base(self.inner, 0.0);
+            ffi::cpfvc_stretch_set_formant_base(self.inner, voice_f0_hz / sr);
         }
     }
 

@@ -42,6 +42,7 @@ fn voice_params(pitch: f32, formant: f32) -> Params {
             enabled: true,
             semitones: formant,
         },
+        voice: Default::default(),
     }
 }
 

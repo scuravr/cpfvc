@@ -20,6 +20,10 @@ Options:
   --formant <semitones>  Formant shift in semitones
   --no-pitch             Turn pitch shift off
   --no-formant           Turn formant shift off (formants are preserved)
+  --pitch-percent <p>    Pitch as a frequency ratio in percent (100 = no change, 178 = +10 semitones)
+  --formant-percent <p>  Formant as a frequency ratio in percent
+  --voice-f0 <Hz>        Typical pitch of the input voice, used for formant analysis (0 = auto)
+  --tonality <Hz>        Harmonics above this are treated for naturalness (0 = off, default 4000)
   --no-denoise           Turn noise suppression off
   --strength <0..1>      Noise suppression strength (default 1)
   --block <samples>      Window length of the pitch/formant engine (default 2560)
@@ -89,6 +93,16 @@ fn parse(args: &[String]) -> Result<Options> {
                 o.params.formant.semitones = value(a)?.parse()?;
                 o.params.formant.enabled = true;
             }
+            "--pitch-percent" => {
+                o.params.pitch.semitones = percent_to_semitones(value(a)?.parse()?)?;
+                o.params.pitch.enabled = true;
+            }
+            "--formant-percent" => {
+                o.params.formant.semitones = percent_to_semitones(value(a)?.parse()?)?;
+                o.params.formant.enabled = true;
+            }
+            "--voice-f0" => o.params.voice.f0_hz = value(a)?.parse()?,
+            "--tonality" => o.params.voice.tonality_limit_hz = value(a)?.parse()?,
             "--no-pitch" => o.params.pitch.enabled = false,
             "--no-formant" => o.params.formant.enabled = false,
             "--no-denoise" => o.params.denoise.enabled = false,
@@ -130,6 +144,13 @@ fn parse(args: &[String]) -> Result<Options> {
     }
     o.params = o.params.sanitized();
     Ok(o)
+}
+
+fn percent_to_semitones(percent: f32) -> Result<f32> {
+    if percent.is_nan() || percent <= 0.0 {
+        bail!("percent must be positive");
+    }
+    Ok(cpfvc_dsp::params::ratio_to_semitones(percent / 100.0))
 }
 
 /// WAVを読み、指定のチャンネルを取り出して48kHzのモノラルにする。
@@ -210,13 +231,19 @@ fn describe(o: &Options) -> String {
     let p = &o.params;
     let onoff = |b: bool| if b { "on" } else { "off" };
     format!(
-        "denoise {} (strength {:.2}), pitch {} ({:+.2} st), formant {} ({:+.2} st), block {}",
+        "denoise {} (strength {:.2}), pitch {} ({:+.2} st), formant {} ({:+.2} st), voice f0 {}, tonality {} Hz, block {}",
         onoff(p.denoise.enabled),
         p.denoise.strength,
         onoff(p.pitch.enabled),
         p.pitch.semitones,
         onoff(p.formant.enabled),
         p.formant.semitones,
+        if p.voice.f0_hz > 0.0 {
+            format!("{:.0} Hz", p.voice.f0_hz)
+        } else {
+            "auto".into()
+        },
+        p.voice.tonality_limit_hz,
         o.config.block
     )
 }

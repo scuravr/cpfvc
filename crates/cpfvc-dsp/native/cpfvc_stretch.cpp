@@ -33,8 +33,10 @@ int cpfvc_stretch_input_latency(const CpfvcStretch *s) { return s->stretch.input
 
 int cpfvc_stretch_output_latency(const CpfvcStretch *s) { return s->stretch.outputLatency(); }
 
-void cpfvc_stretch_set_transpose_semitones(CpfvcStretch *s, float semitones) {
-    s->stretch.setTransposeSemitones(semitones);
+// tonality_limit_normalized: この周波数（サンプルレートに対する比）より上の倍音は、ピッチを正確に保つより
+// 自然さを優先して扱う。0なら無効。
+void cpfvc_stretch_set_transpose_semitones(CpfvcStretch *s, float semitones, float tonality_limit_normalized) {
+    s->stretch.setTransposeSemitones(semitones, tonality_limit_normalized);
 }
 
 // ピッチを動かしてもフォルマントは保ち（compensatePitch = true）、そのうえでsemitonesだけ動かす。
