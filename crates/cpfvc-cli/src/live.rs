@@ -539,7 +539,7 @@ fn selftest_inner() -> Result<()> {
 
     log.line("");
     log.line("手順1: 遅延の測定（通常の共有モード、20秒）");
-    log.line("ヘッドホンをマイクに近づけてください。クリック音が出ます（音量に注意）。");
+    log.line("ヘッドホンをマイクに近づけてください。2秒ごとに「ピュイッ」という音が出ます（音量に注意）。");
     ask(&mut log, "準備ができたらEnter: ", &lines);
     run_step(
         &mut log,
@@ -547,7 +547,8 @@ fn selftest_inner() -> Result<()> {
         RunSpec {
             config: base(false),
             probe: true,
-            record: None,
+            // 測定に失敗したときに原因を調べられるよう、マイクの入力を録音しておく。
+            record: Some(dir.join(format!("cpfvc-test-{}_probe1", timestamp()))),
             duration: Some(Duration::from_secs(20)),
         },
         &lines,
@@ -562,7 +563,7 @@ fn selftest_inner() -> Result<()> {
         RunSpec {
             config: base(true),
             probe: true,
-            record: None,
+            record: Some(dir.join(format!("cpfvc-test-{}_probe2", timestamp()))),
             duration: Some(Duration::from_secs(20)),
         },
         &lines,

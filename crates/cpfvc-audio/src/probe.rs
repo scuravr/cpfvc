@@ -1,4 +1,7 @@
-//! 遅延の実測。出力に既知の雑音の信号（バースト）を出し、入力との相互相関でその位置を探す。
+//! 遅延の実測。出力に既知の信号（上昇するスイープ音）を出し、入力との相互相関でその位置を探す。
+//!
+//! 信号に雑音（疑似乱数）を使うと、ヘッドセットのマイクの雑音抑制で消されることがあった
+//! （Windowsの試験機での2回目の試験、無線のヘッドセット）。そのため、声に近い帯域のスイープ音を使う。
 //!
 //! 利用者がヘッドホンをマイクに近づけるか、ループバックのケーブルで出力を入力に戻して使う。
 //! 測るのは「処理の後の出力 → デバイス → 空気またはケーブル → デバイス → 処理の前の入力」の往復で、
@@ -14,34 +17,41 @@ use rtrb::{Consumer, Producer};
 
 use crate::meters::Meters;
 
-/// バーストの間隔（入力のサンプル数、1秒）。
-pub const INTERVAL: usize = 48_000;
-/// バーストの長さ（約43ms）。
-pub const BURST_LEN: usize = 2048;
-/// 探す遅延の上限（800ms）。
-pub const MAX_LAG: usize = 38_400;
+/// 信号の間隔（入力のサンプル数、2秒）。探す遅延の上限より長くする。
+pub const INTERVAL: usize = 96_000;
+/// 信号の長さ（約85ms）。
+pub const BURST_LEN: usize = 4096;
+/// 探す遅延の上限（1.5秒）。無線のヘッドセットでは往復が0.5秒を超えることがある。
+pub const MAX_LAG: usize = 72_000;
 const AMPLITUDE: f32 = 0.5;
+const SWEEP_FROM_HZ: f32 = 300.0;
+const SWEEP_TO_HZ: f32 = 4000.0;
 
-/// 決まった種から作る疑似乱数の±1の列（両端を短くフェードする）。
-pub fn burst() -> [f32; BURST_LEN] {
-    let mut out = [0.0f32; BURST_LEN];
-    let mut state = 0x2545_F491u32;
-    let fade = 64;
-    for (i, o) in out.iter_mut().enumerate() {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        let v = if state & 1 == 0 { 1.0 } else { -1.0 };
-        let w = (i.min(BURST_LEN - 1 - i) as f32 / fade as f32).min(1.0);
-        *o = v * w * AMPLITUDE;
-    }
-    out
+/// 300Hzから4kHzへ直線的に上がるスイープ音（両端をハン窓の半分でフェードする）。
+pub fn burst() -> Vec<f32> {
+    let sr = cpfvc_dsp::SAMPLE_RATE as f32;
+    let dur = BURST_LEN as f32 / sr;
+    let k = (SWEEP_TO_HZ - SWEEP_FROM_HZ) / dur;
+    let fade = 256;
+    (0..BURST_LEN)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let phase = 2.0 * std::f32::consts::PI * (SWEEP_FROM_HZ * t + 0.5 * k * t * t);
+            let edge = i.min(BURST_LEN - 1 - i);
+            let w = if edge < fade {
+                0.5 - 0.5 * (std::f32::consts::PI * edge as f32 / fade as f32).cos()
+            } else {
+                1.0
+            };
+            phase.sin() * w * AMPLITUDE
+        })
+        .collect()
 }
 
 /// 音声のスレッドの側。出力をバーストと無音で置き換え、入力を解析のスレッドへ写す。
 pub struct ProbeEmitter {
     queue: Producer<f32>,
-    burst: [f32; BURST_LEN],
+    burst: Vec<f32>,
     /// 測定を始めてから受け取った入力の数。
     t: usize,
     /// 出しているバーストの位置（Noneなら出していない）。
@@ -97,7 +107,7 @@ impl ProbeEmitter {
 /// 解析のスレッドの側。入力の列を受け取り、各バーストの往復の遅延を求める。
 pub struct ProbeAnalyzer {
     queue: Consumer<f32>,
-    burst: [f32; BURST_LEN],
+    burst: Vec<f32>,
     buf: Vec<f32>,
     /// buf[0]の、入力の通し番号。
     buf_start: usize,
@@ -173,11 +183,11 @@ impl ProbeAnalyzer {
             .enumerate()
             .max_by(|a, b| a.1.total_cmp(b.1))
             .unwrap();
-        // 山の周り（±100サンプル）を除いた中での最大と比べ、はっきり突き出ているときだけ採る。
+        // 山の周り（±200サンプル）を除いた中での最大と比べ、はっきり突き出ているときだけ採る。
         let others = scores
             .iter()
             .enumerate()
-            .filter(|(i, _)| i.abs_diff(best) > 100)
+            .filter(|(i, _)| i.abs_diff(best) > 200)
             .map(|(_, &v)| v)
             .fold(0.0f32, f32::max);
         if peak > 3.0 * others && peak > 1e-4 {
@@ -242,17 +252,25 @@ mod tests {
         // 帰ってくる信号は出力の−26dB（ピークで約−32dBFS）、雑音はピークで約−26dBFSと、信号より大きい。
         // Windowsの試験機での1回目の試験では、話していないときの入力のピークが−24〜−30dBFSだった。
         let delay = 9_999;
-        let (analyzer, meters) = simulate(delay, 0.05, 0.1, 12);
+        let (analyzer, meters) = simulate(delay, 0.05, 0.1, 24);
         // この模擬では、出力は入力を1ブロック読んだあとで遅延線に入るため、往復はdelay − 480になる。
         assert_eq!(analyzer.median(), Some((delay - 480) as u32));
         let found = meters.probe_count.load(Ordering::Relaxed);
         let missed = meters.probe_failures.load(Ordering::Relaxed);
-        assert!(found >= 8, "found {found}, missed {missed}");
+        assert!(found >= 9, "found {found}, missed {missed}");
+    }
+
+    #[test]
+    fn measures_a_long_wireless_like_delay() {
+        // 無線のヘッドセットを想定した、約700msの往復。
+        let delay = 34_080;
+        let (analyzer, _) = simulate(delay, 0.05, 0.1, 24);
+        assert_eq!(analyzer.median(), Some((delay - 480) as u32));
     }
 
     #[test]
     fn reports_not_found_when_nothing_comes_back() {
-        let (analyzer, meters) = simulate(5_000, 0.0, 0.5, 6);
+        let (analyzer, meters) = simulate(5_000, 0.0, 0.5, 10);
         assert_eq!(analyzer.median(), None);
         assert!(meters.probe_failures.load(Ordering::Relaxed) >= 3);
     }
