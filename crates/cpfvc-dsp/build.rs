@@ -30,6 +30,12 @@ fn main() {
     if msvc {
         c.define("_USE_MATH_DEFINES", None);
         c.flag("/fp:precise");
+        // MSVCはx64でも__SSE2__を定義しないため、RNNoiseのx86_arch_macros.hに定義させる。
+        // x64ではSSE2が必ず使え、gcc/clangのx86_64と同じコードの経路（vec_avx.hのSSE2版）になる。
+        if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
+            c.define("OPUS_X86_MAY_HAVE_SSE", None);
+            c.define("OPUS_X86_MAY_HAVE_SSE2", None);
+        }
     } else {
         c.flag("-ffp-contract=off");
     }
