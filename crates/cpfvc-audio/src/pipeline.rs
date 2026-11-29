@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use crate::meters::Meters;
-use crate::probe::LatencyProbe;
+use crate::probe::ProbeEmitter;
 
 /// 録音のスレッドへ送るもの。
 pub enum RecItem {
@@ -44,7 +44,9 @@ pub enum Command {
         pool: Consumer<Box<[f32; BLOCK_SIZE]>>,
     },
     StopRecording,
-    Probe(bool),
+    /// 遅延の測定を始める（解析のスレッドへのキューを渡す）、または止める（None）。
+    /// 測定中は、出力が声の代わりにバーストと無音になる。
+    Probe(Option<Producer<f32>>),
 }
 
 struct Output {
@@ -92,7 +94,7 @@ pub struct Pipeline {
     monitor: Output,
     send: Output,
     recording: Option<Recording>,
-    probe: LatencyProbe,
+    probe: Option<ProbeEmitter>,
     input: [f32; BLOCK_SIZE],
     output: [f32; BLOCK_SIZE],
     scratch: [f32; BLOCK_SIZE],
@@ -126,7 +128,7 @@ impl Pipeline {
                 gain: 1.0,
             },
             recording: None,
-            probe: LatencyProbe::new(),
+            probe: None,
             input: [0.0; BLOCK_SIZE],
             output: [0.0; BLOCK_SIZE],
             scratch: [0.0; BLOCK_SIZE],
@@ -157,14 +159,17 @@ impl Pipeline {
     fn process_block(&mut self) {
         let started = Instant::now();
         self.handle_commands();
-        let base = self.position;
         self.meters.input(&self.input);
-        self.probe.detect(&self.input, base, &self.meters);
+        if let Some(p) = self.probe.as_mut() {
+            p.forward_input(&self.input, &self.meters);
+        }
         self.record_block();
 
         self.processor.process(&self.input, &mut self.output);
         self.position += BLOCK_SIZE as u64;
-        self.probe.inject(&mut self.output, self.position);
+        if let Some(p) = self.probe.as_mut() {
+            p.replace_output(&mut self.output);
+        }
 
         self.meters.output(&self.output);
         self.monitor
@@ -203,8 +208,8 @@ impl Pipeline {
                     }
                 }
                 Command::StopRecording => self.stop_recording(),
-                Command::Probe(active) => {
-                    self.probe.set_active(active, self.position, &self.meters);
+                Command::Probe(queue) => {
+                    self.probe = queue.map(ProbeEmitter::new);
                 }
             }
         }

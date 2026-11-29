@@ -13,3 +13,4 @@ __pycache__/
 # エディタ
 .vscode/
 .idea/
+/__tmp/

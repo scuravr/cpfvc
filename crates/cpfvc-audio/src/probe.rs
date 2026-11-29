@@ -1,155 +1,259 @@
-//! 出力にクリック音を出し、入力でそれを検出するまでの時間を測る（遅延の実測）。
+//! 遅延の実測。出力に既知の雑音の信号（バースト）を出し、入力との相互相関でその位置を探す。
 //!
 //! 利用者がヘッドホンをマイクに近づけるか、ループバックのケーブルで出力を入力に戻して使う。
 //! 測るのは「処理の後の出力 → デバイス → 空気またはケーブル → デバイス → 処理の前の入力」の往復で、
-//! 信号処理の遅延は含まない。処理を通した全体の遅延は、これに[`cpfvc_dsp::Processor::latency`]を足した値になる。
+//! 信号処理の遅延は含まない。全体の遅延は、これに[`cpfvc_dsp::Processor::latency`]を足した値になる。
+//!
+//! 音声のスレッドでは、バーストを出すことと入力をキューに写すことだけを行う（[`ProbeEmitter`]）。
+//! 相互相関の計算は重いので、別のスレッドの[`ProbeAnalyzer`]で行う。閾値で検出する方式と違い、
+//! 周りの音や声が大きくても測れる。
 
-use crate::meters::Meters;
 use std::sync::atomic::Ordering;
 
-/// クリックの間隔（入力のサンプル数）。
-const INTERVAL: u64 = 24_000;
-/// これだけ待っても検出できなければ失敗とする。
-const TIMEOUT: u64 = 48_000;
-const CLICK_LEN: usize = 48;
+use rtrb::{Consumer, Producer};
 
-pub struct LatencyProbe {
-    active: bool,
-    next_click_at: u64,
-    pending: Option<u64>,
-    /// クリックを出す前の入力のピーク（検出の閾値に使う）。
-    noise_peak: f32,
-    results: [u32; 8],
-    n_results: usize,
+use crate::meters::Meters;
+
+/// バーストの間隔（入力のサンプル数、1秒）。
+pub const INTERVAL: usize = 48_000;
+/// バーストの長さ（約43ms）。
+pub const BURST_LEN: usize = 2048;
+/// 探す遅延の上限（800ms）。
+pub const MAX_LAG: usize = 38_400;
+const AMPLITUDE: f32 = 0.5;
+
+/// 決まった種から作る疑似乱数の±1の列（両端を短くフェードする）。
+pub fn burst() -> [f32; BURST_LEN] {
+    let mut out = [0.0f32; BURST_LEN];
+    let mut state = 0x2545_F491u32;
+    let fade = 64;
+    for (i, o) in out.iter_mut().enumerate() {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        let v = if state & 1 == 0 { 1.0 } else { -1.0 };
+        let w = (i.min(BURST_LEN - 1 - i) as f32 / fade as f32).min(1.0);
+        *o = v * w * AMPLITUDE;
+    }
+    out
 }
 
-impl LatencyProbe {
-    pub fn new() -> Self {
+/// 音声のスレッドの側。出力をバーストと無音で置き換え、入力を解析のスレッドへ写す。
+pub struct ProbeEmitter {
+    queue: Producer<f32>,
+    burst: [f32; BURST_LEN],
+    /// 測定を始めてから受け取った入力の数。
+    t: usize,
+    /// 出しているバーストの位置（Noneなら出していない）。
+    playing: Option<usize>,
+}
+
+impl ProbeEmitter {
+    pub fn new(queue: Producer<f32>) -> Self {
         Self {
-            active: false,
-            next_click_at: 0,
-            pending: None,
-            noise_peak: 0.0,
-            results: [0; 8],
-            n_results: 0,
+            queue,
+            burst: burst(),
+            t: 0,
+            playing: None,
         }
     }
 
-    pub fn is_active(&self) -> bool {
-        self.active
-    }
-
-    pub fn set_active(&mut self, active: bool, now: u64, meters: &Meters) {
-        self.active = active;
-        self.pending = None;
-        self.next_click_at = now + INTERVAL;
-        self.n_results = 0;
-        if active {
-            meters.probe_latency.store(0, Ordering::Relaxed);
-            meters.probe_count.store(0, Ordering::Relaxed);
-            meters.probe_failures.store(0, Ordering::Relaxed);
-        }
-    }
-
-    /// 入力のブロックを調べる。`base`はブロックの先頭の、入力の通し番号。
-    pub fn detect(&mut self, input: &[f32], base: u64, meters: &Meters) {
-        if !self.active {
-            return;
-        }
-        let block_peak = input.iter().fold(0.0f32, |m, &v| m.max(v.abs()));
-        let Some(injected) = self.pending else {
-            // クリックを待っていない間の入力のピークを、雑音の目安として覚える。
-            self.noise_peak = self.noise_peak * 0.9 + block_peak * 0.1;
-            self.noise_peak = self.noise_peak.max(block_peak * 0.5);
-            return;
-        };
-        let threshold = (self.noise_peak * 4.0).max(0.02);
-        if let Some(j) = input.iter().position(|v| v.abs() > threshold) {
-            let at = base + j as u64;
-            if at >= injected {
-                let latency = (at - injected) as u32;
-                self.push_result(latency, meters);
-                self.pending = None;
-                self.next_click_at = at + INTERVAL;
-                return;
-            }
-        }
-        if base + input.len() as u64 > injected + TIMEOUT {
+    /// 1ブロックの入力を解析のスレッドへ写す。キューが満杯なら捨てる（測定の精度が落ちるだけ）。
+    pub fn forward_input(&mut self, input: &[f32], meters: &Meters) {
+        let n = self.queue.slots().min(input.len());
+        if n < input.len() {
             meters.probe_failures.fetch_add(1, Ordering::Relaxed);
-            self.pending = None;
-            self.next_click_at = base + INTERVAL;
         }
-    }
-
-    /// 出力のブロックを、無音またはクリックで置き換える。`now`はこの時点までに受け取った入力の数。
-    pub fn inject(&mut self, output: &mut [f32], now: u64) {
-        if !self.active {
-            return;
-        }
-        output.fill(0.0);
-        if self.pending.is_none() && now >= self.next_click_at {
-            for (i, o) in output.iter_mut().take(CLICK_LEN).enumerate() {
-                // 先頭のサンプルから0でない値にし、検出の位置がずれないようにする。
-                *o = 0.8 * (std::f32::consts::PI * (i + 1) as f32 / (CLICK_LEN + 1) as f32).sin();
+        if let Ok(mut chunk) = self.queue.write_chunk_uninit(n) {
+            let (a, b) = chunk.as_mut_slices();
+            for (d, &s) in a.iter_mut().chain(b.iter_mut()).zip(&input[..n]) {
+                d.write(s);
             }
-            self.pending = Some(now);
+            // SAFETY: n個すべての要素を上で書いた。
+            unsafe { chunk.commit_all() };
         }
+        self.t += input.len();
     }
 
-    fn push_result(&mut self, latency: u32, meters: &Meters) {
-        if self.n_results == self.results.len() {
-            self.results.copy_within(1.., 0);
-            self.n_results -= 1;
+    /// 出力のブロックを置き換える。入力をforward_inputで渡したあとに呼ぶ。
+    /// バーストは、入力の通し番号がINTERVALの倍数になった直後の出力の先頭から出す。
+    pub fn replace_output(&mut self, output: &mut [f32]) {
+        output.fill(0.0);
+        if self.playing.is_none() && self.t.is_multiple_of(INTERVAL) && self.t > 0 {
+            self.playing = Some(0);
         }
-        self.results[self.n_results] = latency;
-        self.n_results += 1;
-        let mut sorted = self.results;
-        let v = &mut sorted[..self.n_results];
-        v.sort_unstable();
-        meters
-            .probe_latency
-            .store(v[v.len() / 2], Ordering::Relaxed);
-        meters.probe_count.fetch_add(1, Ordering::Relaxed);
+        if let Some(pos) = self.playing {
+            let n = (BURST_LEN - pos).min(output.len());
+            output[..n].copy_from_slice(&self.burst[pos..pos + n]);
+            self.playing = if pos + n >= BURST_LEN {
+                None
+            } else {
+                Some(pos + n)
+            };
+        }
     }
 }
 
-impl Default for LatencyProbe {
-    fn default() -> Self {
-        Self::new()
+/// 解析のスレッドの側。入力の列を受け取り、各バーストの往復の遅延を求める。
+pub struct ProbeAnalyzer {
+    queue: Consumer<f32>,
+    burst: [f32; BURST_LEN],
+    buf: Vec<f32>,
+    /// buf[0]の、入力の通し番号。
+    buf_start: usize,
+    next: usize,
+    results: Vec<u32>,
+}
+
+/// 1回の測定の結果。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ProbeResult {
+    /// 往復の遅延（サンプル）。
+    Found(u32),
+    /// 相関の山がはっきりしなかった（音が小さい、周りがうるさい等）。
+    NotFound,
+}
+
+impl ProbeAnalyzer {
+    pub fn new(queue: Consumer<f32>) -> Self {
+        Self {
+            queue,
+            burst: burst(),
+            buf: Vec::with_capacity(INTERVAL * 3),
+            buf_start: 0,
+            next: INTERVAL,
+            results: Vec::new(),
+        }
+    }
+
+    /// キューにたまった入力を読み、測定できたぶんの結果を返す。
+    pub fn poll(&mut self) -> Vec<ProbeResult> {
+        while let Ok(v) = self.queue.pop() {
+            self.buf.push(v);
+        }
+        let mut out = Vec::new();
+        while self.buf_start + self.buf.len() >= self.next + MAX_LAG + BURST_LEN {
+            let from = self.next - self.buf_start;
+            let segment = &self.buf[from..from + MAX_LAG + BURST_LEN];
+            out.push(self.locate(segment));
+            self.next += INTERVAL;
+            // 次のバーストより前の分は要らない。まだ届いていない分は、届いてから捨てる。
+            let drop = (self.next - self.buf_start).min(self.buf.len());
+            self.buf.drain(..drop);
+            self.buf_start += drop;
+        }
+        for r in &out {
+            if let ProbeResult::Found(v) = r {
+                self.results.push(*v);
+            }
+        }
+        out
+    }
+
+    /// これまでに見つかった遅延の中央値。
+    pub fn median(&self) -> Option<u32> {
+        if self.results.is_empty() {
+            return None;
+        }
+        let mut v = self.results.clone();
+        v.sort_unstable();
+        Some(v[v.len() / 2])
+    }
+
+    fn locate(&self, segment: &[f32]) -> ProbeResult {
+        let energy: f32 = self.burst.iter().map(|v| v * v).sum();
+        let mut scores = Vec::with_capacity(MAX_LAG);
+        for lag in 0..MAX_LAG {
+            let w = &segment[lag..lag + BURST_LEN];
+            let c: f32 = w.iter().zip(&self.burst).map(|(a, b)| a * b).sum();
+            scores.push((c / energy).abs());
+        }
+        let (best, &peak) = scores
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .unwrap();
+        // 山の周り（±100サンプル）を除いた中での最大と比べ、はっきり突き出ているときだけ採る。
+        let others = scores
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| i.abs_diff(best) > 100)
+            .map(|(_, &v)| v)
+            .fold(0.0f32, f32::max);
+        if peak > 3.0 * others && peak > 1e-4 {
+            ProbeResult::Found(best as u32)
+        } else {
+            ProbeResult::NotFound
+        }
+    }
+
+    /// 結果をレベルの共有の値へ書く（画面に表示するため）。
+    pub fn publish(&self, new: &[ProbeResult], meters: &Meters) {
+        for r in new {
+            match r {
+                ProbeResult::Found(_) => {
+                    meters.probe_count.fetch_add(1, Ordering::Relaxed);
+                }
+                ProbeResult::NotFound => {
+                    meters.probe_failures.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+        if let Some(m) = self.median() {
+            meters.probe_latency.store(m, Ordering::Relaxed);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtrb::RingBuffer;
 
-    #[test]
-    fn measures_a_simulated_loop() {
-        // 出力を一定のサンプル数だけ遅らせて入力に戻す、理想的なループ。
-        let delay = 3_333usize;
+    /// 出力を一定の遅延と減衰で入力に戻し、大きな雑音を足したループを模擬する。
+    fn simulate(delay: usize, gain: f32, noise: f32, seconds: usize) -> (ProbeAnalyzer, Meters) {
         let meters = Meters::default();
-        let mut probe = LatencyProbe::new();
-        probe.set_active(true, 0, &meters);
+        let (tx, rx) = RingBuffer::<f32>::new(INTERVAL * 4);
+        let mut emitter = ProbeEmitter::new(tx);
+        let mut analyzer = ProbeAnalyzer::new(rx);
         let mut line = vec![0.0f32; delay];
-        let mut now = 0u64;
         let mut out = [0.0f32; 480];
-        for _ in 0..1000 {
-            // 入力 = 遅延線の先頭（＋小さな雑音）
+        let mut rng = 1u32;
+        for _ in 0..seconds * 100 {
             let input: Vec<f32> = line[..480]
                 .iter()
-                .enumerate()
-                .map(|(i, v)| v + 0.001 * ((i * 7919 % 13) as f32 - 6.0) / 6.0)
+                .map(|v| {
+                    rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    v * gain + noise * ((rng >> 8) as f32 / (1u32 << 24) as f32 - 0.5)
+                })
                 .collect();
             line.drain(..480);
-            probe.detect(&input, now, &meters);
-            now += 480;
-            probe.inject(&mut out, now);
+            emitter.forward_input(&input, &meters);
+            emitter.replace_output(&mut out);
             line.extend_from_slice(&out);
+            let new = analyzer.poll();
+            analyzer.publish(&new, &meters);
         }
-        let got = meters.probe_latency.load(Ordering::Relaxed) as usize;
+        (analyzer, meters)
+    }
+
+    #[test]
+    fn measures_through_loud_noise() {
+        // 帰ってくる信号は出力の−26dB（ピークで約−32dBFS）、雑音はピークで約−26dBFSと、信号より大きい。
+        // Windowsの試験機での1回目の試験では、話していないときの入力のピークが−24〜−30dBFSだった。
+        let delay = 9_999;
+        let (analyzer, meters) = simulate(delay, 0.05, 0.1, 12);
         // この模擬では、出力は入力を1ブロック読んだあとで遅延線に入るため、往復はdelay − 480になる。
-        assert_eq!(got, delay - 480, "measured {got}");
-        assert!(meters.probe_count.load(Ordering::Relaxed) >= 10);
-        assert_eq!(meters.probe_failures.load(Ordering::Relaxed), 0);
+        assert_eq!(analyzer.median(), Some((delay - 480) as u32));
+        let found = meters.probe_count.load(Ordering::Relaxed);
+        let missed = meters.probe_failures.load(Ordering::Relaxed);
+        assert!(found >= 8, "found {found}, missed {missed}");
+    }
+
+    #[test]
+    fn reports_not_found_when_nothing_comes_back() {
+        let (analyzer, meters) = simulate(5_000, 0.0, 0.5, 6);
+        assert_eq!(analyzer.median(), None);
+        assert!(meters.probe_failures.load(Ordering::Relaxed) >= 3);
     }
 }

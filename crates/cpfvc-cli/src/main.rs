@@ -13,6 +13,8 @@ Usage:
   cpfvc-cli convert <in.wav> <out.wav> [options]
   cpfvc-cli bench <in.wav> [options]
   cpfvc-cli info [options]
+  cpfvc-cli verify <base>                Check that <base>_wet.wav equals the conversion of
+                                         <base>_dry.wav with the settings in <base>.json
   cpfvc-cli devices                      (Windows) List audio devices
   cpfvc-cli live [options] [live options] (Windows) Real-time conversion; press Enter to stop
   cpfvc-cli selftest                     (Windows) Guided test that writes a log file
@@ -294,6 +296,49 @@ fn print_latency(o: &Options) {
     );
 }
 
+/// 録音の確認。変換前の録音を、録音したときの設定でファイル変換し、変換後の録音と比べる。
+fn verify(base: &Path) -> Result<String> {
+    let with = |suffix: &str| {
+        let mut p = base.as_os_str().to_owned();
+        p.push(suffix);
+        PathBuf::from(p)
+    };
+    let json = std::fs::read_to_string(with(".json"))
+        .with_context(|| format!("reading {}", with(".json").display()))?;
+    let params: Params = serde_json::from_str(&json)?;
+    let dry = read_wav(&with("_dry.wav"), Channel::Left)?;
+    let wet = read_wav(&with("_wet.wav"), Channel::Left)?;
+    let started = Instant::now();
+    let offline = convert(ShiftConfig::default(), &params, &dry);
+    let elapsed = started.elapsed().as_secs_f64();
+    if wet.len() != offline.len() {
+        return Ok(format!(
+            "NOT IDENTICAL: length differs (recorded {}, converted {})",
+            wet.len(),
+            offline.len()
+        ));
+    }
+    let differing = wet.iter().zip(&offline).filter(|(a, b)| a != b).count();
+    let seconds = dry.len() as f64 / SAMPLE_RATE as f64;
+    if differing == 0 {
+        Ok(format!(
+            "IDENTICAL: {seconds:.1} s, all samples match (converted in {elapsed:.1} s)"
+        ))
+    } else {
+        let err: f64 = wet
+            .iter()
+            .zip(&offline)
+            .map(|(a, b)| ((a - b) as f64).powi(2))
+            .sum();
+        let sig: f64 = wet.iter().map(|a| (*a as f64).powi(2)).sum();
+        Ok(format!(
+            "NOT IDENTICAL: {differing} of {} samples differ, residual {:.1} dB below the signal",
+            wet.len(),
+            10.0 * (sig / err.max(1e-30)).log10()
+        ))
+    }
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(command) = args.first().cloned() else {
@@ -350,6 +395,7 @@ fn main() -> Result<()> {
             eprintln!("{}", describe(&o));
             print_latency(&o);
         }
+        ("verify", [base]) => println!("{}", verify(Path::new(base))?),
         ("devices", []) => live::devices()?,
         ("live", []) => live::run(&o)?,
         ("selftest", []) => live::selftest()?,

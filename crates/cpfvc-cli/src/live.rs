@@ -190,6 +190,8 @@ struct RunSummary {
     probe_failures: u32,
     estimated_ms: f32,
     error: Option<String>,
+    /// 録音したときの、ファイルの名前の基部。
+    recorded: Option<PathBuf>,
 }
 
 /// `wait_stop`は、最大で指定の時間だけ待ち、停止の指示（Enter）があればtrueを返す。
@@ -237,8 +239,11 @@ fn run_session(
             base.display()
         ));
     }
+    let mut analyzer = None;
     if spec.probe {
-        session.send(Command::Probe(true));
+        let (tx, rx) = rtrb::RingBuffer::<f32>::new(SAMPLE_RATE as usize * 4);
+        session.send(Command::Probe(Some(tx)));
+        analyzer = Some(cpfvc_audio::probe::ProbeAnalyzer::new(rx));
     }
 
     let mut cpu = CpuMeter::new();
@@ -255,6 +260,10 @@ fn run_session(
             log.line(&format!("STOPPED WITH ERROR: {e}"));
             sum.error = Some(e);
             break;
+        }
+        if let Some(a) = analyzer.as_mut() {
+            let new = a.poll();
+            a.publish(&new, session.meters());
         }
         let m = session.meters().take();
         let c = cpu.percent();
@@ -297,6 +306,7 @@ fn run_session(
     if let Some(r) = recorder {
         session.send(Command::StopRecording);
         let s = r.join()?;
+        sum.recorded = spec.record.clone();
         log.line(&format!(
             "recorded {:.1} s",
             s.samples as f64 / SAMPLE_RATE as f64
@@ -579,6 +589,17 @@ fn selftest_inner() -> Result<()> {
         },
         &lines,
     );
+
+    for (_, s) in &results {
+        if let Some(base) = &s.recorded {
+            log.line("");
+            log.line("録音の確認: 変換前の録音をファイル変換し、変換後の録音と比べます");
+            match super::verify(base) {
+                Ok(msg) => log.line(&msg),
+                Err(e) => log.line(&format!("録音の確認に失敗しました: {e:#}")),
+            }
+        }
+    }
 
     log.line("");
     log.line("===== 集計 =====");
