@@ -383,10 +383,10 @@ impl App {
             trk_strength: trackbar(&wnd, (200, 220), 280, (0, 100)),
             lbl_strength_val: label(&wnd, (486, 226), 60),
             chk_pitch: check(&wnd, (20, 258), 130),
-            trk_pitch: trackbar(&wnd, (160, 252), 300, (0, units::SLIDER_MAX)),
+            trk_pitch: trackbar(&wnd, (160, 252), 300, (0, units::slider_max(Unit::Percent))),
             txt_pitch: edit(&wnd, (466, 254), 76),
             chk_formant: check(&wnd, (20, 292), 130),
-            trk_formant: trackbar(&wnd, (160, 286), 300, (0, units::SLIDER_MAX)),
+            trk_formant: trackbar(&wnd, (160, 286), 300, (0, units::slider_max(Unit::Percent))),
             txt_formant: edit(&wnd, (466, 288), 76),
             lbl_unit: label(&wnd, (20, 324), 60),
             cmb_unit: combo(&wnd, (84, 320), 120),
@@ -575,14 +575,18 @@ impl App {
         c.lbl_strength_val
             .hwnd()
             .SetWindowText(&format!("{:.0}%", p.denoise.strength * 100.0))?;
+        let unit = st.settings.unit;
+        for trk in [&c.trk_pitch, &c.trk_formant] {
+            trk.set_range(0, units::slider_max(unit));
+        }
         c.chk_pitch.set_check(p.pitch.enabled);
         c.trk_pitch
-            .set_pos(units::semitones_to_slider(p.pitch.semitones));
+            .set_pos(units::semitones_to_slider(p.pitch.semitones, unit));
         c.txt_pitch
             .set_text(&units::format(p.pitch.semitones, st.settings.unit))?;
         c.chk_formant.set_check(p.formant.enabled);
         c.trk_formant
-            .set_pos(units::semitones_to_slider(p.formant.semitones));
+            .set_pos(units::semitones_to_slider(p.formant.semitones, unit));
         c.txt_formant
             .set_text(&units::format(p.formant.semitones, st.settings.unit))?;
         let unit_idx = Unit::ALL
@@ -1282,7 +1286,7 @@ impl App {
         }
         let v = target.semitones;
         drop(st);
-        trk.set_pos(units::semitones_to_slider(v));
+        trk.set_pos(units::semitones_to_slider(v, unit));
         txt.set_text(&units::format(v, unit))?;
         self.params_changed();
         Ok(())
@@ -1367,12 +1371,12 @@ impl App {
                     .SetWindowText(&format!("{:.0}%", v * 100.0))?;
                 app.params_changed();
             } else if h == *c.trk_pitch.hwnd() {
-                let v = units::slider_to_semitones(c.trk_pitch.pos());
+                let v = units::slider_to_semitones(c.trk_pitch.pos(), unit);
                 app.st.borrow_mut().settings.params.pitch.semitones = v;
                 c.txt_pitch.set_text(&units::format(v, unit))?;
                 app.params_changed();
             } else if h == *c.trk_formant.hwnd() {
-                let v = units::slider_to_semitones(c.trk_formant.pos());
+                let v = units::slider_to_semitones(c.trk_formant.pos(), unit);
                 app.st.borrow_mut().settings.params.formant.semitones = v;
                 c.txt_formant.set_text(&units::format(v, unit))?;
                 app.params_changed();
