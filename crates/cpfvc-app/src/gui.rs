@@ -1522,6 +1522,11 @@ impl App {
             .wnd
             .on()
             .wm_ctl_color_btn(|_| Ok(w::HBRUSH::GetSysColorBrush(co::COLOR::BTNFACE)?));
+        // ビジュアルスタイルが有効なときは、グループボックスと静的コントロールはこちらで色を求める。
+        self.c.wnd.on().wm_ctl_color_static(|p| {
+            p.hdc.SetBkMode(co::BKMODE::TRANSPARENT)?;
+            Ok(w::HBRUSH::GetSysColorBrush(co::COLOR::BTNFACE)?)
+        });
 
         let app = self.clone();
         self.c.wnd.on().wm_close(move || {
