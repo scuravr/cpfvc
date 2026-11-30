@@ -1516,18 +1516,6 @@ impl App {
             .on()
             .wm_timer(TIMER_ID, move || app.guard(app.on_timer()));
 
-        // グループボックス（ボタンのクラス）は、親が背景の色を返さないと内側を白で塗る。
-        // ほかのコントロールとウィンドウに合わせて、ボタンの面の色（システムのブラシ）を返す。
-        self.c
-            .wnd
-            .on()
-            .wm_ctl_color_btn(|_| Ok(w::HBRUSH::GetSysColorBrush(co::COLOR::BTNFACE)?));
-        // ビジュアルスタイルが有効なときは、グループボックスと静的コントロールはこちらで色を求める。
-        self.c.wnd.on().wm_ctl_color_static(|p| {
-            p.hdc.SetBkMode(co::BKMODE::TRANSPARENT)?;
-            Ok(w::HBRUSH::GetSysColorBrush(co::COLOR::BTNFACE)?)
-        });
-
         let app = self.clone();
         self.c.wnd.on().wm_close(move || {
             let _ = app.stop();

@@ -27,7 +27,6 @@ jobs:
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
             [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
           }
           "@
@@ -51,10 +50,8 @@ jobs:
             $w = $r.Right - $r.Left; $hgt = $r.Bottom - $r.Top
             $bmp = New-Object System.Drawing.Bitmap $w, $hgt
             $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $hdc = $g.GetHdc()
-            # PW_RENDERFULLCONTENT（2）で、ウィンドウの内容を直接描かせる。
-            [Win]::PrintWindow($h, $hdc, 2) | Out-Null
-            $g.ReleaseHdc($hdc)
+            # 画面に表示されているとおりに写す（PrintWindowは、グループボックスの内側の背景を描かない）。
+            $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $hgt))
             $bmp.Save("screenshots/cpfvc-$lang.png", [System.Drawing.Imaging.ImageFormat]::Png)
             $g.Dispose(); $bmp.Dispose()
             Stop-Process -Id $p.Id
