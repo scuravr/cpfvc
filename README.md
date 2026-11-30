@@ -1,66 +1,119 @@
 # CPFVC - Classic Pitch-Formant Voice Changer
 
-AIを使わない、ピッチとフォルマントによるWindows用のリアルタイムボイスチェンジャーです。
+[日本語](README.md) | [English](README.en.md)
 
-- 対応OS: Windows 10 / Windows 11（64ビット）
+本ソフトは、昔ながらのピッチ・フォルマントによるWindows用のリアルタイムボイスチェンジャーです。
+
+- 対応OS: Windows 11 / Windows 10（64ビット）
 - ライセンス: MIT
 - 作者: スクラ / scura
 
-## 特徴
+## 機能
 
-- ノイズ除去 → ピッチ → フォルマントの順に処理します。それぞれオン・オフできます
-- ピッチとフォルマントは、%・半音・キーのどれでも指定できます
-- 変換後の声をヘッドホンで聞きながら、ソフトの中でWAVに録音できます
-- WAVファイルを読み込んで、現在の設定で変換できます
-- 設定に名前を付けて、プリセットとして保存できます
-- 表示は日本語と英語に対応しています
-- インストールは不要です。zipを展開して`cpfvc.exe`を起動するだけで使えます。ドライバ、仮想オーディオデバイス、常駐するプログラムは入れません
-- 設定は`cpfvc.exe`と同じフォルダーに保存し、レジストリには書き込みません。使わなくなったら、フォルダーを削除するだけです
+### ピッチ・フォルマントの調整
 
-## ダウンロード
+ピッチとフォルマントは、%・半音・キーそれぞれの単位で調整可能です。
+また、スライダーと数値の直接入力双方に対応しています。
+
+### ノイズリダクション
+
+ピッチ・フォルマント調整の前段でノイズリダクションが可能です。
+
+### 出力・録音
+
+スピーカーやヘッドホン、仮想オーディオデバイスなどへの出力が可能です。
+また、本ソフト単体で録音とWAVファイル保存が可能です。
+
+### 設定の保存
+
+終了時の設定は、exeファイルと同じフォルダにあるsettings.jsonに保存されます。
+プリセットファイルの任意での保存も可能です。
+
+### 言語設定
+
+日本語と英語に対応しています。
+
+## ダウンロード方法
+
+本ソフトウェアはGitHubとBOOTHで公開しています。
 
 - [GitHub Releases](https://github.com/scuravr/cpfvc/releases)
 - [BOOTH](https://scura.booth.pm/)
 
-## 使い方
+## 導入方法・使用方法
 
-1. zipを、書き込みのできるフォルダーに展開します。
-2. `cpfvc.exe`を起動します。「WindowsによってPCが保護されました」と表示された場合は、「詳細情報」→「実行」を選びます（コード署名をしていないため表示されます）。
-3. 「入力」にマイク、「モニター」にヘッドホンを選び、「開始」を押します。
-4. 「ピッチ」と「フォルマント」を調整します。
+1. zipファイルを保存、解凍します。
+2. `cpfvc.exe`を起動します。
+3. 「入力」にマイクを、「モニター」にヘッドホンを設定します（モニターは任意にオンオフも可能です）。
+4. ピッチとフォルマントを設定します。
 
-くわしい説明は、zipの中の`README_ja.txt`にあります。
+### OBSでの使用方法
 
-### OBSで使う
+OBS Studio 28以降の「アプリケーション音声キャプチャ」で`cpfvc.exe`を選択することで、変換後の音声をソースとして使用できます（Windows 10 バージョン2004以降）。
+OBSで使用する場合、仮想オーディオデバイスは不要です。
 
-OBS Studio 28以降の「アプリケーション音声キャプチャ」で`cpfvc.exe`を選ぶと、変換後の声を取り込めます（Windows 10 バージョン2004以降）。仮想オーディオデバイスは要りません。
+### VRChatなど外部ソフトでの使用
 
-### VRChat、Discordなどで使う
+本ソフトウェアは仮想オーディオデバイスを内包していないため、別途、VB-CABLEなどの仮想オーディオデバイスのインストールが必要です。
 
-CPFVCは仮想マイクを作りません。VB-CABLEなどの仮想オーディオケーブルを自分で入れて、CPFVCの「送出」にその入力側を、VRChatなどのマイクに出力側を選びます。手順は[docs/vb-cable.md](docs/vb-cable.md)にあります。
+VB-CABLEを使用する場合の例を以下に示します。
 
-## 仕組み
+※他のソフトでも同様の方法で使用可能です。
 
-| 処理 | 使っているもの |
-|---|---|
-| ノイズ除去 | [RNNoise](https://github.com/xiph/rnnoise) v0.2 |
-| ピッチ・フォルマント | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) |
-| 音声の入出力 | WASAPI（共有モード） |
-| 画面 | Windows標準のコントロール（[winsafe](https://github.com/rodrigocfd/winsafe)） |
+#### 1. VB-CABLEの導入
 
-内部の処理は48kHz・モノラルで行います。変換の方式上、声が出力されるまでに0.1秒前後の遅延があります（画面の下に計算値を表示します）。ピッチを大きく上げると、声質によっては機械的な響きが出ます。
+1. VB-Audioの公式サイト（https://vb-audio.com/Cable/）から、Windows用のVB-CABLEのドライバパッケージ（zip）をダウンロードします。
+2. zipファイルを展開し、`VBCABLE_Setup_x64.exe`を管理者として実行しインストールします。
+3. インストール後、Windowsを再起動します。
+4. 再起動のあと、Windowsのサウンド設定で、再生に「CABLE Input」が、録音に「CABLE Output」が追加されていることを確認します。
 
-## ソースからビルドする
+※VB-CABLEのインストール後、デフォルトのオーディオ設定がVB-CABLEに置き換わる場合があります。その場合はタスクトレイのスピーカーアイコンをクリックし、出力先を選択することで元に戻すことができます。
 
-Rust（stable）と、WindowsではVisual StudioのC++ビルドツールが必要です。
+導入が完了したら、本ソフトウェアを起動します。
+
+#### 2. CPFVCの設定
+
+以下のように設定します。
+
+* 入力：マイク
+* モニター：ヘッドホン
+* 送出：CABLE Input
+
+この状態で「開始」をクリックすると、変換された音声がヘッドホンと、仮想オーディオデバイスのCABLE Inputに出力されます。
+
+#### 3. VRChatの設定
+
+VRChatの音声の設定画面を開き、入力デバイスに「CABLE Output」を設定します。
+
+#### ヘッドホンのモニター音声が遅延して聞き取りにくい場合
+
+「開始」ボタンの右隣にある「モニター: オン / モニター: オフ」でモニターの有無を任意に切り替え可能です。
+
+### アンインストール
+
+本ソフトウェアのフォルダをそのまま削除してください。
+
+## 技術
+
+* ピッチ・フォルマント: [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch)
+* ノイズリダクション: [RNNoise](https://github.com/xiph/rnnoise) v0.2
+* 音声入出力: WASAPI（共有モード）
+
+GUIはWindows標準のものを使用しています。
+内部処理は48kHz・モノラルで行っています。
+音声変換には0.1秒前後の遅延が発生します（同様のピッチ・フォルマント型ボイスチェンジャーと同程度の遅延が発生します）。
+
+## ソースからビルドする方法
+
+ソースからビルドする場合はRust（stable）と、WindowsではVisual StudioのC++ビルドツールが必要です。
 
 ```
 cargo build --release -p cpfvc-app
 ```
 
-`target/release/cpfvc.exe`ができます。
+上記コマンドを実行すると`target/release/cpfvc.exe`が作成されます。
 
-信号処理の部分（`crates/cpfvc-dsp`、`crates/cpfvc-audio`）はOSに依存せず、Linuxでも試験できます。
+信号処理部分（`crates/cpfvc-dsp`、`crates/cpfvc-audio`）はOSに依存しないため、Linuxでも使用できます。
 
 ```
 cargo test --workspace
@@ -78,20 +131,5 @@ cargo test --workspace
 
 MIT License（[LICENSE](LICENSE)）。
 
-CPFVCに含まれる第三者のソフトウェア（RNNoise、Signalsmith Stretch、Rustのライブラリ等）のライセンスは、zipの中の`THIRD_PARTY_LICENSES.txt`にあります。ソースからは`sh scripts/third_party_licenses.sh`で作れます。
-
-## English
-
-CPFVC is a real-time voice changer for Windows 10/11 (64-bit) based on classic pitch and formant shifting, without AI.
-
-- Chain: noise suppression (RNNoise) → pitch → formant (Signalsmith Stretch), each can be turned on or off
-- Pitch and formant can be set in percent, semitones or keys
-- Record the converted voice to WAV inside the app while monitoring it, and convert WAV files with the current settings
-- Portable: extract the zip and run `cpfvc.exe`. No installer, drivers or virtual audio devices; settings are stored next to the exe and nothing is written to the registry
-- Japanese and English UI
-
-Download it from [GitHub Releases](https://github.com/scuravr/cpfvc/releases) or [BOOTH](https://scura.booth.pm/). See `README_en.txt` in the zip for details.
-
-For OBS, use "Application Audio Capture" (OBS Studio 28 or later) and select `cpfvc.exe`. For VRChat or Discord, CPFVC does not create a virtual microphone; use a virtual audio cable such as VB-CABLE that you install yourself.
-
-Licensed under the MIT License. See [LICENSE](LICENSE).
+CPFVCに含まれる第三者のソフトウェア（RNNoise、Signalsmith Stretch、Rustのライブラリ等）のライセンスは、zipの中の`THIRD_PARTY_LICENSES.txt`に記載しています。
+`THIRD_PARTY_LICENSES.txt`はリポジトリには含まれておらず、`sh scripts/third_party_licenses.sh`を実行することで作成されます。
