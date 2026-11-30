@@ -40,7 +40,6 @@ jobs:
           dir="dist/${name}"
           mkdir -p "${dir}"
           cp target/release/cpfvc.exe "${dir}/"
-          cp -r dist-files/presets "${dir}/"
           # Windowsのメモ帳で読みやすいよう、テキストは改行をCRLFにする（すでにCRLFでも二重にしない）。
           # READMEには、古いメモ帳でも日本語を読めるようにBOMを付ける。
           crlf() { sed 's/\r$//; s/$/\r/'; }

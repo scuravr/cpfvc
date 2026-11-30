@@ -24,7 +24,8 @@ Getting started
    (It appears because the program is not code-signed.)
 3. Choose your microphone as Input and your headphones as Monitor, then press Start.
 4. Adjust Pitch and Formant. The unit can be %, semitones or keys.
-   The bundled preset "女声 178%・120%" uses pitch 178% and formant 120%.
+   Both start at no change (100%). Adjust them for your voice and save them with
+   Preset -> Save.
 
 
 Recording
@@ -85,7 +86,6 @@ without saving settings.
 Files
 -----
 - cpfvc.exe                  the application
-- presets\                   presets
 - README_ja.txt / README_en.txt
 - LICENSE.txt                license of CPFVC (MIT)
 - THIRD_PARTY_LICENSES.txt   licenses of third-party software included in CPFVC

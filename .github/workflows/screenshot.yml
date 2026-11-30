@@ -36,8 +36,7 @@ jobs:
             $dir = "shot-$lang"
             New-Item -ItemType Directory -Force $dir | Out-Null
             Copy-Item target/release/cpfvc.exe $dir/
-            Copy-Item -Recurse dist-files/presets $dir/
-            "{ `"language`": `"$lang`", `"preset`": `"女声 178%・120%`" }" | Out-File -Encoding utf8NoBOM "$dir/settings.json"
+            "{ `"language`": `"$lang`" }" | Out-File -Encoding utf8NoBOM "$dir/settings.json"
             $p = Start-Process -FilePath "$dir/cpfvc.exe" -PassThru
             Start-Sleep -Seconds 6
             $p.Refresh()

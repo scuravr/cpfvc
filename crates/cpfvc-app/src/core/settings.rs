@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use cpfvc_dsp::Params;
-use cpfvc_dsp::params::ratio_to_semitones;
 use serde::{Deserialize, Serialize};
 
 use super::units::Unit;
@@ -83,10 +82,8 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let mut params = Params::default();
-        // 同梱のプリセットと同じ値（Gachikoe! Coreで使っていた178%・120%）。
-        params.pitch.semitones = ratio_to_semitones(1.78);
-        params.formant.semitones = ratio_to_semitones(1.20);
+        // ピッチとフォルマントの初期値は0（変化なし）。利用者が自分の声に合わせて調整する。
+        let params = Params::default();
         Self {
             language: Language::Auto,
             input_device: None,
