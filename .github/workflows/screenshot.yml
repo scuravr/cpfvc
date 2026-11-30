@@ -1,0 +1,68 @@
+name: Screenshot
+
+# 画面のスクリーンショットを撮る（手動で実行）。ランナーには音声のデバイスがないため、
+# デバイスの一覧は空になる。日本語と英語の画面を撮り、成果物として保存する。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p cpfvc-app
+      - name: Take screenshots
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Win {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+          }
+          "@
+          [Win]::SetProcessDPIAware() | Out-Null
+          New-Item -ItemType Directory -Force screenshots | Out-Null
+          foreach ($lang in @("ja", "en")) {
+            $dir = "shot-$lang"
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Copy-Item target/release/cpfvc.exe $dir/
+            Copy-Item -Recurse dist-files/presets $dir/
+            "{ `"language`": `"$lang`", `"preset`": `"女声 178%・120%`" }" | Out-File -Encoding utf8NoBOM "$dir/settings.json"
+            $p = Start-Process -FilePath "$dir/cpfvc.exe" -PassThru
+            Start-Sleep -Seconds 6
+            $p.Refresh()
+            $h = $p.MainWindowHandle
+            if ($h -eq [IntPtr]::Zero) { throw "window not found ($lang)" }
+            [Win]::SetForegroundWindow($h) | Out-Null
+            Start-Sleep -Seconds 1
+            $r = New-Object Win+RECT
+            [Win]::GetWindowRect($h, [ref]$r) | Out-Null
+            $w = $r.Right - $r.Left; $hgt = $r.Bottom - $r.Top
+            $bmp = New-Object System.Drawing.Bitmap $w, $hgt
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $hdc = $g.GetHdc()
+            # PW_RENDERFULLCONTENT（2）で、ウィンドウの内容を直接描かせる。
+            [Win]::PrintWindow($h, $hdc, 2) | Out-Null
+            $g.ReleaseHdc($hdc)
+            $bmp.Save("screenshots/cpfvc-$lang.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Stop-Process -Id $p.Id
+            Start-Sleep -Seconds 1
+          }
+          Get-ChildItem screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: error
