@@ -33,8 +33,9 @@ Press Record to save the converted voice to WAV. By default, files are saved in 
 "recordings" folder next to cpfvc.exe.
 
 - cpfvc-<date-time>.wav            converted voice
-- cpfvc-<date-time>_original.wav   original voice (when "Also save the original voice" is checked)
-- cpfvc-<date-time>.json           settings used for the recording
+- cpfvc-<date-time>_original.wav   original voice (when "Also save the original voice" is checked; off by default)
+- cpfvc-<date-time>.json           settings at the start of the recording (same format as presets;
+                                   put it in the presets folder to load it)
 
 With the original voice saved, you can convert it again later with other settings
 (File -> Convert File). If you do not change the settings while recording, converting the

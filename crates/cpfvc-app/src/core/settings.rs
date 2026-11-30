@@ -99,7 +99,7 @@ impl Default for Settings {
             send: OutputSettings::default(),
             unit: Unit::Percent,
             record_dir: None,
-            record_dry: true,
+            record_dry: false,
             save_format: SaveFormat::F32,
             params,
             preset: None,
