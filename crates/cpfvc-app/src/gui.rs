@@ -7,16 +7,14 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cpfvc_audio::meters::to_dbfs;
 use cpfvc_audio::pipeline::Command;
-use cpfvc_audio::probe::ProbeAnalyzer;
 use cpfvc_audio::recorder::SampleFormat;
 use cpfvc_audio::wasapi_io::{DeviceInfo, InputChannel, Session, SessionConfig, list_devices};
 use cpfvc_audio::{Recorder, RecordingPaths, wavfile};
-use cpfvc_dsp::{SAMPLE_RATE, ShiftConfig};
+use cpfvc_dsp::ShiftConfig;
 use wasapi::Direction;
 use winsafe::{self as w, co, gui, prelude::*};
 
@@ -81,7 +79,7 @@ fn db_to_gain(db: f32) -> f32 {
 /// 既存のファイルと重ならない、録音のファイル名の基部（同じ秒に2回録音したとき等）。
 fn unique_base(dir: &Path, stem: &str) -> PathBuf {
     let exists = |base: &Path| {
-        [".wav", "_original.wav", ".json"].iter().any(|suffix| {
+        [".wav"].iter().any(|suffix| {
             let mut p = base.as_os_str().to_owned();
             p.push(suffix);
             Path::new(&p).exists()
@@ -158,7 +156,6 @@ struct Controls {
 
     grp_record: gui::Button,
     btn_record: gui::Button,
-    chk_record_dry: gui::CheckBox,
     lbl_record_time: gui::Label,
     lbl_record_dir: gui::Label,
     lbl_record_path: gui::Label,
@@ -170,7 +167,6 @@ struct Controls {
     btn_preset_delete: gui::Button,
 
     lbl_latency: gui::Label,
-    btn_measure: gui::Button,
     status: gui::StatusBar,
 }
 
@@ -184,8 +180,6 @@ struct State {
     presets: Vec<String>,
     session: Option<Session>,
     recorder: Option<(Recorder, Instant)>,
-    /// 遅延の測定の解析を行うスレッド（測定中だけ動く）。
-    probe: Option<JoinHandle<()>>,
     tick: u32,
     in_peak: f32,
     out_peak: f32,
@@ -454,8 +448,7 @@ impl App {
 
             grp_record: group(&wnd, (8, 440), (544, 84)),
             btn_record: button(&wnd, (20, 460), 120),
-            chk_record_dry: check(&wnd, (150, 464), 220),
-            lbl_record_time: label(&wnd, (380, 466), 160),
+            lbl_record_time: label(&wnd, (150, 466), 390),
             lbl_record_dir: label(&wnd, (20, 496), 60),
             lbl_record_path: label(&wnd, (84, 496), 370),
             btn_browse: button(&wnd, (460, 490), 82),
@@ -465,8 +458,7 @@ impl App {
             btn_preset_save: button(&wnd, (330, 550), 100),
             btn_preset_delete: button(&wnd, (440, 550), 100),
 
-            lbl_latency: label(&wnd, (12, 600), 420),
-            btn_measure: button(&wnd, (440, 594), 112),
+            lbl_latency: label(&wnd, (12, 600), 540),
             status: gui::StatusBar::new(&wnd, &[gui::SbPart::Proportional(1)]),
             wnd,
         };
@@ -480,7 +472,6 @@ impl App {
             presets: Vec::new(),
             session: None,
             recorder: None,
-            probe: None,
             tick: 0,
             in_peak: 0.0,
             out_peak: 0.0,
@@ -529,7 +520,6 @@ impl App {
             (c.chk_monitor.hwnd(), s.chk_monitor),
             (c.chk_send.hwnd(), s.chk_send),
             (c.grp_record.hwnd(), s.grp_record),
-            (c.chk_record_dry.hwnd(), s.chk_record_dry),
             (c.lbl_record_dir.hwnd(), s.lbl_record_dir),
             (c.btn_browse.hwnd(), s.btn_browse),
             (c.grp_preset.hwnd(), s.grp_preset),
@@ -662,7 +652,6 @@ impl App {
             .hwnd()
             .SetWindowText(&format!("{:+.0} dB", st.settings.send.gain_db))?;
 
-        c.chk_record_dry.set_check(st.settings.record_dry);
         let dir = st
             .settings
             .record_dir
@@ -679,7 +668,6 @@ impl App {
         let s = st.s;
         let running = st.session.is_some();
         let recording = st.recorder.is_some();
-        let measuring = st.probe.is_some();
         let c = &self.c;
         c.btn_start
             .hwnd()
@@ -696,18 +684,11 @@ impl App {
         } else {
             s.btn_record
         })?;
-        c.btn_measure.hwnd().SetWindowText(if measuring {
-            s.btn_measure_stop
-        } else {
-            s.btn_measure
-        })?;
-        c.btn_record.hwnd().EnableWindow(running && !measuring);
-        c.btn_measure.hwnd().EnableWindow(running && !recording);
+        c.btn_record.hwnd().EnableWindow(running);
         c.btn_start.hwnd().EnableWindow(!recording);
         for cmb in [&c.cmb_input, &c.cmb_monitor, &c.cmb_send] {
             cmb.hwnd().EnableWindow(!recording);
         }
-        c.chk_record_dry.hwnd().EnableWindow(!recording);
         c.btn_browse.hwnd().EnableWindow(!recording);
         Ok(())
     }
@@ -843,7 +824,6 @@ impl App {
         if let Some(sess) = sess {
             sess.stop();
         }
-        self.stop_measure();
         self.stop_recording()
     }
 
@@ -880,13 +860,13 @@ impl App {
             p.push(suffix);
             PathBuf::from(p)
         };
-        let dry = self.st.borrow().settings.record_dry;
+        // 保存するのは変換後の声だけ（変換前の声と設定のJSONは、一般の利用者には不要なため）。
         let (recorder, cmd) = Recorder::start_with_format(
             ShiftConfig::default(),
             RecordingPaths {
                 wet: with(".wav"),
-                dry: dry.then(|| with("_original.wav")),
-                params: Some(with(".json")),
+                dry: None,
+                params: None,
             },
             self.sample_format(),
         );
@@ -920,59 +900,6 @@ impl App {
                 self.show_error(&format!("{}\n{e:#}", self.s().msg_record_failed));
             }
             return Ok(());
-        }
-        self.update_buttons()
-    }
-
-    fn stop_measure(&self) {
-        let handle = {
-            let mut st = self.st.borrow_mut();
-            let handle = st.probe.take();
-            if handle.is_some() {
-                if let Some(sess) = st.session.as_mut() {
-                    // 音声のスレッドが測定をやめると、解析のスレッドはキューが手放されたのを見て終わる。
-                    sess.send(Command::Probe(None));
-                }
-            }
-            handle
-        };
-        if let Some(h) = handle {
-            // 解析のスレッドは、音声のスレッドがキューを手放すと終わる。音声のスレッドが指示を
-            // 受け取れないときに画面が固まらないよう、待つ時間に上限を置く（あとは自分で終わる）。
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while !h.is_finished() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        }
-    }
-
-    fn toggle_measure(&self) -> w::AnyResult<()> {
-        let measuring = self.st.borrow().probe.is_some();
-        if measuring {
-            self.stop_measure();
-            return self.update_buttons();
-        }
-        let hint = self.s().msg_measure_hint;
-        let ok = self.c.wnd.hwnd().MessageBox(
-            hint,
-            "CPFVC",
-            co::MB::OKCANCEL | co::MB::ICONINFORMATION,
-        )?;
-        if ok != co::DLGID::OK {
-            return Ok(());
-        }
-        let (tx, rx) = rtrb::RingBuffer::<f32>::new(SAMPLE_RATE as usize * 4);
-        // 解析の側を先に作る（測定の信号をこのスレッドで作り、音声のスレッドで確保しないため）。
-        let analyzer = ProbeAnalyzer::new(rx);
-        {
-            let mut st = self.st.borrow_mut();
-            if let Some(sess) = st.session.as_mut() {
-                let meters = sess.meters().clone();
-                meters.reset_probe();
-                if sess.send(Command::Probe(Some(tx))) {
-                    st.probe = Some(analyzer.spawn(meters));
-                }
-            }
         }
         self.update_buttons()
     }
@@ -1023,27 +950,11 @@ impl App {
         let in_clip = st.in_clip_until.is_some_and(|t| t > now);
         let out_clip = st.out_clip_until.is_some_and(|t| t > now);
         let (in_peak, out_peak) = (st.in_peak, st.out_peak);
-        let measuring = st.probe.is_some();
         let recording = st.recorder.is_some();
         let rec_time = st.recorder.as_ref().map(|(_, t)| t.elapsed().as_secs());
         drop(st);
 
-        let ms = |samples: usize| samples as f32 * 1000.0 / SAMPLE_RATE as f32;
-        let measured = if m.probe_latency_samples > 0 {
-            let devices = ms(m.probe_latency_samples as usize);
-            format!(
-                "{:.0} ms（{} {devices:.0} ms）",
-                devices + ms(info.processing_latency_samples),
-                s.lbl_latency_devices
-            )
-        } else if measuring {
-            s.latency_measuring.to_string()
-        } else {
-            s.latency_not_measured.to_string()
-        };
-        let mut state = if measuring {
-            s.status_measuring.to_string()
-        } else if recording {
+        let mut state = if recording {
             s.status_recording.to_string()
         } else {
             s.status_running.to_string()
@@ -1080,10 +991,9 @@ impl App {
             .SetWindowText(&level(out_peak, out_clip))?;
         self.c.lbl_state.hwnd().SetWindowText(&state)?;
         self.c.lbl_latency.hwnd().SetWindowText(&format!(
-            "{}: {:.0} ms ／ {}: {measured}",
+            "{}: {:.0} ms",
             s.lbl_latency_estimated,
-            info.estimated_latency_ms(),
-            s.lbl_latency_measured
+            info.estimated_latency_ms()
         ))?;
         if let Some(sec) = rec_time {
             self.c.lbl_record_time.hwnd().SetWindowText(&format!(
@@ -1237,9 +1147,6 @@ impl App {
                 let samples = wavfile::read_mono_48k(&input, channel)?;
                 let out = cpfvc_dsp::convert(ShiftConfig::default(), &params, &samples);
                 wavfile::write_mono_48k(&output, &out, format)?;
-                // 変換に使った設定も残す（あとで同じ変換をやり直せるように）。
-                let json = output.with_extension("json");
-                std::fs::write(&json, serde_json::to_string_pretty(&params)? + "\n")?;
                 Ok(output)
             })();
             let _ = tx.send(r.map_err(|e| format!("{e:#}")));
@@ -1629,13 +1536,6 @@ impl App {
             })
         });
         let app = self.clone();
-        self.c.chk_record_dry.on().bn_clicked(move || {
-            let mut st = app.st.borrow_mut();
-            st.settings.record_dry = app.c.chk_record_dry.is_checked();
-            st.dirty = true;
-            Ok(())
-        });
-        let app = self.clone();
         self.c
             .btn_browse
             .on()
@@ -1656,12 +1556,6 @@ impl App {
             .btn_preset_delete
             .on()
             .bn_clicked(move || app.guard(app.delete_preset()));
-
-        let app = self.clone();
-        self.c
-            .btn_measure
-            .on()
-            .bn_clicked(move || app.guard(app.toggle_measure()));
 
         // メニュー。
         let app = self.clone();

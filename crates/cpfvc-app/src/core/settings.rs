@@ -75,7 +75,6 @@ pub struct Settings {
     pub unit: Unit,
     /// 録音の保存先（Noneはexeと同じフォルダの`recordings`）。
     pub record_dir: Option<PathBuf>,
-    pub record_dry: bool,
     pub save_format: SaveFormat,
     pub params: Params,
     /// 最後に読み込んだ、または保存したプリセットの名前。
@@ -99,7 +98,6 @@ impl Default for Settings {
             send: OutputSettings::default(),
             unit: Unit::Percent,
             record_dir: None,
-            record_dry: false,
             save_format: SaveFormat::F32,
             params,
             preset: None,
@@ -211,6 +209,21 @@ mod tests {
         assert_eq!(storage.load(), Settings::default());
         std::fs::write(storage.settings_path(), "{ broken").unwrap();
         assert_eq!(storage.load(), Settings::default());
+    }
+
+    #[test]
+    fn settings_from_older_versions_still_load() {
+        // 以前の版にあった項目（record_dry）は、読み飛ばす。
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::new(dir.path().to_path_buf());
+        std::fs::write(
+            storage.settings_path(),
+            r#"{"record_dry": true, "low_latency": true, "language": "en"}"#,
+        )
+        .unwrap();
+        let s = storage.load();
+        assert!(s.low_latency);
+        assert_eq!(s.language, Language::En);
     }
 
     #[test]

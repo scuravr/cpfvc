@@ -52,7 +52,6 @@ pub struct Strings {
     pub grp_record: &'static str,
     pub btn_record: &'static str,
     pub btn_record_stop: &'static str,
-    pub chk_record_dry: &'static str,
     pub lbl_record_dir: &'static str,
     pub btn_browse: &'static str,
 
@@ -60,17 +59,11 @@ pub struct Strings {
     pub btn_preset_save: &'static str,
     pub btn_preset_delete: &'static str,
 
-    pub btn_measure: &'static str,
-    pub btn_measure_stop: &'static str,
     pub lbl_latency_estimated: &'static str,
-    pub lbl_latency_measured: &'static str,
-    pub latency_not_measured: &'static str,
-    pub latency_measuring: &'static str,
 
     pub status_stopped: &'static str,
     pub status_running: &'static str,
     pub status_recording: &'static str,
-    pub status_measuring: &'static str,
     pub status_not_writable: &'static str,
     pub status_dropouts: &'static str,
 
@@ -81,7 +74,6 @@ pub struct Strings {
     pub msg_preset_invalid: &'static str,
     pub msg_preset_overwrite: &'static str,
     pub msg_preset_delete: &'static str,
-    pub msg_measure_hint: &'static str,
     pub msg_convert_done: &'static str,
     pub msg_error: &'static str,
     pub msg_same_device: &'static str,
@@ -90,7 +82,6 @@ pub struct Strings {
     pub msg_save_failed: &'static str,
     pub msg_converting: &'static str,
     pub lbl_clip: &'static str,
-    pub lbl_latency_devices: &'static str,
     pub msg_about: &'static str,
     pub filter_wav: &'static str,
 }
@@ -145,7 +136,6 @@ pub const JA: Strings = Strings {
     grp_record: "録音",
     btn_record: "録音開始(&R)",
     btn_record_stop: "録音停止(&R)",
-    chk_record_dry: "変換前の声も保存する",
     lbl_record_dir: "保存先:",
     btn_browse: "参照(&B)...",
 
@@ -153,17 +143,11 @@ pub const JA: Strings = Strings {
     btn_preset_save: "保存(&V)...",
     btn_preset_delete: "削除(&D)",
 
-    btn_measure: "遅延を測る(&L)",
-    btn_measure_stop: "測定を終了(&L)",
     lbl_latency_estimated: "遅延（計算値）",
-    lbl_latency_measured: "実測",
-    latency_not_measured: "未測定",
-    latency_measuring: "測定中",
 
     status_stopped: "停止中",
     status_running: "動作中",
     status_recording: "録音中",
-    status_measuring: "遅延を測定中",
     status_not_writable: "このフォルダーには設定を保存できません。書き込めるフォルダーに移してください。",
     status_dropouts: "音の途切れ",
 
@@ -174,7 +158,6 @@ pub const JA: Strings = Strings {
     msg_preset_invalid: "この名前は使えません。",
     msg_preset_overwrite: "同じ名前のプリセットがあります。上書きしますか？",
     msg_preset_delete: "このプリセットを削除しますか？",
-    msg_measure_hint: "ヘッドホンをマイクに近づけてください。2秒ごとに測定用の音が出ます（音量に注意）。測定中は声は出力されません。",
     msg_convert_done: "変換が終わりました。",
     msg_error: "エラー",
     msg_same_device: "モニターと送出には、別のデバイスを選んでください。",
@@ -183,7 +166,6 @@ pub const JA: Strings = Strings {
     msg_save_failed: "設定を保存できませんでした",
     msg_converting: "ファイルを変換しています...",
     lbl_clip: "クリップ",
-    lbl_latency_devices: "デバイス",
     msg_about: "CPFVC - Classic Pitch-Formant Voice Changer\nバージョン {version}\n\n作者: スクラ / scura\nライセンス: MIT\n\n第三者のソフトウェアのライセンスは THIRD_PARTY_LICENSES.txt を参照してください。",
     filter_wav: "WAVファイル (*.wav)",
 };
@@ -238,7 +220,6 @@ pub const EN: Strings = Strings {
     grp_record: "Recording",
     btn_record: "&Record",
     btn_record_stop: "Stop &Recording",
-    chk_record_dry: "Also save the original voice",
     lbl_record_dir: "Save to:",
     btn_browse: "&Browse...",
 
@@ -246,17 +227,11 @@ pub const EN: Strings = Strings {
     btn_preset_save: "Sa&ve...",
     btn_preset_delete: "&Delete",
 
-    btn_measure: "Measure &Latency",
-    btn_measure_stop: "Stop &Measuring",
     lbl_latency_estimated: "Latency (estimated)",
-    lbl_latency_measured: "measured",
-    latency_not_measured: "not measured",
-    latency_measuring: "measuring",
 
     status_stopped: "Stopped",
     status_running: "Running",
     status_recording: "Recording",
-    status_measuring: "Measuring latency",
     status_not_writable: "Settings cannot be saved in this folder. Move CPFVC to a folder you can write to.",
     status_dropouts: "dropouts",
 
@@ -267,7 +242,6 @@ pub const EN: Strings = Strings {
     msg_preset_invalid: "This name cannot be used.",
     msg_preset_overwrite: "A preset with this name already exists. Overwrite it?",
     msg_preset_delete: "Delete this preset?",
-    msg_measure_hint: "Hold the headphones close to the microphone. A test sound plays every 2 seconds (mind the volume). Your voice is not output while measuring.",
     msg_convert_done: "Conversion finished.",
     msg_error: "Error",
     msg_same_device: "Choose different devices for Monitor and Send.",
@@ -276,7 +250,6 @@ pub const EN: Strings = Strings {
     msg_save_failed: "Settings could not be saved",
     msg_converting: "Converting the file...",
     lbl_clip: "clip",
-    lbl_latency_devices: "devices",
     msg_about: "CPFVC - Classic Pitch-Formant Voice Changer\nVersion {version}\n\nAuthor: scura\nLicense: MIT\n\nSee THIRD_PARTY_LICENSES.txt for the licenses of third-party software.",
     filter_wav: "WAV files (*.wav)",
 };

@@ -29,17 +29,13 @@ Getting started
 
 Recording
 ---------
-Press Record to save the converted voice to WAV. By default, files are saved in the
-"recordings" folder next to cpfvc.exe.
+Press Record to save the converted voice to cpfvc-<date-time>.wav.
+By default, files are saved in the "recordings" folder next to cpfvc.exe. Use Browse to change it.
 
-- cpfvc-<date-time>.wav            converted voice
-- cpfvc-<date-time>_original.wav   original voice (when "Also save the original voice" is checked; off by default)
-- cpfvc-<date-time>.json           settings at the start of the recording (same format as presets;
-                                   put it in the presets folder to load it)
 
-With the original voice saved, you can convert it again later with other settings
-(File -> Convert File). If you do not change the settings while recording, converting the
-original voice with the same settings gives exactly the same result as the converted recording.
+Converting files
+----------------
+File -> Convert File converts a WAV file with the current settings and saves the result.
 
 
 Using with OBS
