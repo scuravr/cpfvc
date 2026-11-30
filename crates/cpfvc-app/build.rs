@@ -1,9 +1,11 @@
 //! Windowsのexeに、マニフェストとバージョン情報を埋め込む。
 //! - マニフェスト: comctl32 v6（ビジュアルスタイル）、高DPI対応、管理者権限を求めない（asInvoker）
 //! - バージョン情報: エクスプローラーのプロパティの「詳細」に、製品名、作者、著作権を表示する
+//! - アイコン: assets/cpfvc.ico（assets/icon.pngから作った複数の大きさ入りのICO）をリソースの1番にする
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=assets/cpfvc.ico");
     println!("cargo:rerun-if-env-changed=CPFVC_SKIP_NATIVE");
     if std::env::var_os("CARGO_CFG_WINDOWS").is_none() {
         return;
@@ -15,7 +17,8 @@ fn main() {
         return;
     }
     let mut res = winresource::WindowsResource::new();
-    res.set("ProductName", "CPFVC")
+    res.set_icon("assets/cpfvc.ico")
+        .set("ProductName", "CPFVC")
         .set(
             "FileDescription",
             "CPFVC - Classic Pitch-Formant Voice Changer",

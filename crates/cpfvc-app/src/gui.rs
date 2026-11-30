@@ -166,7 +166,6 @@ struct Controls {
     btn_preset_save: gui::Button,
     btn_preset_delete: gui::Button,
 
-    lbl_latency: gui::Label,
     status: gui::StatusBar,
 }
 
@@ -190,6 +189,8 @@ struct State {
     dirty: bool,
     /// 最後の保存の失敗（ステータスバーに表示する）。
     save_error: Option<String>,
+    /// ステータスバーに表示している遅延の文字列（変わったときだけ書き換える）。
+    latency_text: String,
 }
 
 #[derive(Clone)]
@@ -391,13 +392,14 @@ impl App {
         let menu = build_menu(s, &settings)?;
 
         let wnd = gui::WindowMain::new(gui::WindowMainOpts {
-            title: "CPFVC",
-            size: gui::dpi(560, 680),
+            title: "CPFVC Classic Pitch-Formant Voice Changer",
+            // exeに埋め込んだアイコン（リソースの1番。build.rs）を、タイトルバーとタスクバーに使う。
+            class_icon: gui::Icon::Id(1),
+            size: gui::dpi(560, 622),
             menu,
             style: co::WS::CAPTION
                 | co::WS::SYSMENU
                 | co::WS::MINIMIZEBOX
-                | co::WS::CLIPCHILDREN
                 | co::WS::BORDER
                 | co::WS::VISIBLE,
             ..Default::default()
@@ -458,8 +460,14 @@ impl App {
             btn_preset_save: button(&wnd, (330, 550), 100),
             btn_preset_delete: button(&wnd, (440, 550), 100),
 
-            lbl_latency: label(&wnd, (12, 600), 540),
-            status: gui::StatusBar::new(&wnd, &[gui::SbPart::Proportional(1)]),
+            // ステータスバーの左は知らせ（保存できない等）、右は遅延の計算値。
+            status: gui::StatusBar::new(
+                &wnd,
+                &[
+                    gui::SbPart::Proportional(1),
+                    gui::SbPart::Fixed(gui::dpi_x(190)),
+                ],
+            ),
             wnd,
         };
 
@@ -480,6 +488,7 @@ impl App {
             converting: None,
             dirty: false,
             save_error: None,
+            latency_text: String::new(),
         }));
         let app = App { c, st };
         app.events();
@@ -926,8 +935,7 @@ impl App {
             self.c.lbl_in_db.hwnd().SetWindowText("")?;
             self.c.lbl_out_db.hwnd().SetWindowText("")?;
             self.c.lbl_state.hwnd().SetWindowText(s.status_stopped)?;
-            self.c.lbl_latency.hwnd().SetWindowText("")?;
-            return Ok(());
+            return self.set_latency_text(String::new());
         };
         if let Some(e) = sess.error() {
             drop(st);
@@ -990,7 +998,7 @@ impl App {
             .hwnd()
             .SetWindowText(&level(out_peak, out_clip))?;
         self.c.lbl_state.hwnd().SetWindowText(&state)?;
-        self.c.lbl_latency.hwnd().SetWindowText(&format!(
+        self.set_latency_text(format!(
             "{}: {:.0} ms",
             s.lbl_latency_estimated,
             info.estimated_latency_ms()
@@ -1040,6 +1048,16 @@ impl App {
                 Err(e) => self.show_error(&e),
             }
         }
+        Ok(())
+    }
+
+    /// ステータスバーの右に、遅延の計算値を表示する。
+    fn set_latency_text(&self, text: String) -> w::AnyResult<()> {
+        if self.st.borrow().latency_text == text {
+            return Ok(());
+        }
+        self.c.status.parts().get(1).set_text(&text)?;
+        self.st.borrow_mut().latency_text = text;
         Ok(())
     }
 
