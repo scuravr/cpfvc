@@ -432,8 +432,8 @@ impl App {
 
             grp_voice: group(&wnd, (8, 202), (544, 150)),
             chk_denoise: check(&wnd, (20, 224), 130),
-            lbl_strength: label(&wnd, (160, 226), 40),
-            trk_strength: trackbar(&wnd, (200, 220), 280, (0, 100)),
+            lbl_strength: label(&wnd, (160, 226), 64),
+            trk_strength: trackbar(&wnd, (226, 220), 254, (0, 100)),
             lbl_strength_val: label(&wnd, (486, 226), 60),
             chk_pitch: check(&wnd, (20, 258), 130),
             trk_pitch: trackbar(&wnd, (160, 252), 300, (0, pct_max)),
@@ -1515,6 +1515,13 @@ impl App {
             .wnd
             .on()
             .wm_timer(TIMER_ID, move || app.guard(app.on_timer()));
+
+        // グループボックス（ボタンのクラス）は、親が背景の色を返さないと内側を白で塗る。
+        // ほかのコントロールとウィンドウに合わせて、ボタンの面の色（システムのブラシ）を返す。
+        self.c
+            .wnd
+            .on()
+            .wm_ctl_color_btn(|_| Ok(w::HBRUSH::GetSysColorBrush(co::COLOR::BTNFACE)?));
 
         let app = self.clone();
         self.c.wnd.on().wm_close(move || {
