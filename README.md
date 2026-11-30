@@ -38,7 +38,7 @@
 本ソフトウェアはGitHubとBOOTHで公開しています。
 
 - [GitHub Releases](https://github.com/scuravr/cpfvc/releases)
-- [BOOTH](https://scura.booth.pm/)
+- [BOOTH](https://scura.booth.pm/items/9264677)
 
 ## 導入方法・使用方法
 

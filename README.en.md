@@ -38,7 +38,7 @@ Japanese and English are supported.
 This software is available on GitHub and BOOTH.
 
 - [GitHub Releases](https://github.com/scuravr/cpfvc/releases)
-- [BOOTH](https://scura.booth.pm/)
+- [BOOTH](https://scura.booth.pm/items/9264677)
 
 ## Installation and usage
 
