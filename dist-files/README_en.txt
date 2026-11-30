@@ -51,9 +51,27 @@ output (such as HDMI) as Send.
 
 Using with VRChat, Discord, etc.
 --------------------------------
-CPFVC does not create a virtual microphone. If you have installed a virtual audio cable such as
-VB-CABLE yourself, choose its input side (e.g. CABLE Input) as Send, and its output side
-(e.g. CABLE Output) as the microphone in VRChat or other apps.
+CPFVC does not create a virtual microphone. Install the virtual audio cable "VB-CABLE"
+(VB-Audio, donationware) yourself.
+
+1. Download VB-CABLE from https://vb-audio.com/Cable/ and extract the zip.
+   Right-click VBCABLE_Setup_x64.exe, choose "Run as administrator", press "Install Driver",
+   and restart Windows.
+   (After installation, Windows may switch its default devices to VB-CABLE. If so, change them
+    back to your usual headphones and microphone in Settings -> System -> Sound.)
+2. In CPFVC, choose your microphone as Input, your headphones as Monitor, and "CABLE Input"
+   as Send, then press Start.
+3. In VRChat's microphone setting, or in Discord's Voice & Video "Input Device", choose
+   "CABLE Output".
+
+- To send your voice without hearing it yourself, turn the monitor off with the
+  "Monitor: On" button.
+- While CPFVC is stopped, CABLE Output is silent. When you are not using CPFVC, switch the
+  microphone back to your usual one.
+- To remove VB-CABLE, run VBCABLE_Setup_x64.exe as administrator, press "Remove Driver",
+  and restart Windows.
+
+Details (in Japanese): https://github.com/scuravr/cpfvc/blob/main/docs/vb-cable.md
 
 
 Settings and removal

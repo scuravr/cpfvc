@@ -190,3 +190,62 @@ fn recording_finishes_even_if_the_audio_thread_stops_delivering() {
     assert_eq!(wet, convert(config, &params, &dry));
     drop(pipeline);
 }
+
+#[test]
+fn stopping_the_audio_thread_first_ends_the_recorder_and_the_probe() {
+    // 画面の停止の手順（音声の処理を先に止め、そのあとで測定と録音を終える）を模擬する。
+    use cpfvc_audio::probe::ProbeAnalyzer;
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("stop_order");
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = ShiftConfig::default();
+    let params = voice_params();
+    let paths = |name: &str| RecordingPaths {
+        wet: dir.join(format!("{name}_wet.wav")),
+        dry: Some(dir.join(format!("{name}_dry.wav"))),
+        params: None,
+    };
+    let limit = std::time::Duration::from_secs(2);
+
+    // 録音と測定が動いている状態で、音声のスレッドが終わる（Pipelineが破棄される）。
+    {
+        let (mut commands, command_rx) = RingBuffer::<Command>::new(16);
+        let meters = Arc::new(Meters::default());
+        let mut pipeline = Pipeline::new(config, params, command_rx, meters.clone(), None, None);
+        let (recorder, cmd) = Recorder::start(config, paths("running"));
+        assert!(commands.push(cmd).is_ok());
+        let (tx, rx) = RingBuffer::<f32>::new(48_000 * 4);
+        let probe = ProbeAnalyzer::new(rx).spawn(meters);
+        assert!(commands.push(Command::Probe(Some(tx))).is_ok());
+        let input = test_signal(1.0);
+        pipeline.push_input(&input);
+        drop(pipeline);
+        drop(commands);
+        let started = std::time::Instant::now();
+        probe.join().unwrap();
+        let summary = recorder.finish().unwrap();
+        assert!(started.elapsed() < limit);
+        assert_eq!(summary.samples as usize, input.len() / 480 * 480);
+        let dry = read_wav(&dir.join("running_dry.wav"));
+        let wet = read_wav(&dir.join("running_wet.wav"));
+        assert_eq!(dry, input[..dry.len()]);
+        assert_eq!(wet.len(), dry.len());
+    }
+
+    // 指示が受け取られないまま（入力のデバイスが止まっていた等）、音声のスレッドが終わる。
+    {
+        let (mut commands, command_rx) = RingBuffer::<Command>::new(16);
+        let meters = Arc::new(Meters::default());
+        let pipeline = Pipeline::new(config, params, command_rx, meters.clone(), None, None);
+        let (recorder, cmd) = Recorder::start(config, paths("unreceived"));
+        assert!(commands.push(cmd).is_ok());
+        let (tx, rx) = RingBuffer::<f32>::new(48_000 * 4);
+        let probe = ProbeAnalyzer::new(rx).spawn(meters);
+        assert!(commands.push(Command::Probe(Some(tx))).is_ok());
+        drop(pipeline);
+        drop(commands);
+        let started = std::time::Instant::now();
+        probe.join().unwrap();
+        assert_eq!(recorder.finish().unwrap().samples, 0);
+        assert!(started.elapsed() < limit);
+    }
+}

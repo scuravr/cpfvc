@@ -90,3 +90,60 @@ pub fn write_mono_48k(path: &Path, samples: &[f32], format: Format) -> Result<us
     w.finalize()?;
     Ok(clipped)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(path: &Path, rate: u32, channels: u16, frames: usize) {
+        let spec = hound::WavSpec {
+            channels,
+            sample_rate: rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for i in 0..frames {
+            for c in 0..channels {
+                w.write_sample(if c == 0 { 8192i16 } else { -(i as i16 % 100) })
+                    .unwrap();
+            }
+        }
+        w.finalize().unwrap();
+    }
+
+    /// 変換のスレッドでのpanicはアプリ全体を止めるので、空や短いファイルでもエラーか空の結果で戻ること。
+    #[test]
+    fn empty_and_short_files_do_not_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        for (rate, frames) in [
+            (48_000, 0),
+            (44_100, 0),
+            (44_100, 1),
+            (44_100, 500),
+            (8_000, 3),
+        ] {
+            let p = dir.path().join(format!("{rate}-{frames}.wav"));
+            write(&p, rate, 2, frames);
+            for ch in [Channel::Left, Channel::Right, Channel::Mix] {
+                if let Ok(v) = read_mono_48k(&p, ch) {
+                    assert!(v.iter().all(|s| s.is_finite()), "{rate} {frames}");
+                    if rate == 48_000 {
+                        assert_eq!(v.len(), frames);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn picks_the_requested_channel() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("stereo.wav");
+        write(&p, 48_000, 2, 10);
+        let left = read_mono_48k(&p, Channel::Left).unwrap();
+        assert!(left.iter().all(|&v| (v - 0.25).abs() < 1e-6));
+        let right = read_mono_48k(&p, Channel::Right).unwrap();
+        assert!((right[5] + 5.0 / 32768.0).abs() < 1e-6);
+    }
+}

@@ -790,10 +790,15 @@ impl App {
         let s = self.s();
         let config = {
             let st = self.st.borrow();
+            // 設定に残っているが一覧にないデバイス（接続されていない）は、画面の表示と同じく
+            // 「既定」（送出用は「なし」）として扱う。
+            let shown = |id: &Option<String>, list: &[DeviceInfo]| {
+                id.clone().filter(|id| list.iter().any(|d| &d.id == id))
+            };
             SessionConfig {
-                input: st.settings.input_device.clone(),
-                monitor: st.settings.monitor_device.clone(),
-                send: st.settings.send_device.clone(),
+                input: shown(&st.settings.input_device, &st.inputs),
+                monitor: shown(&st.settings.monitor_device, &st.outputs),
+                send: shown(&st.settings.send_device, &st.outputs),
                 channel: match st.settings.input_channel {
                     Channel::Left => InputChannel::Left,
                     Channel::Right => InputChannel::Right,
@@ -831,13 +836,15 @@ impl App {
     }
 
     fn stop(&self) -> w::AnyResult<()> {
-        self.stop_measure();
-        self.stop_recording()?;
+        // 先に音声の処理を止める。音声のスレッドが終わると、録音には停止が伝わり、測定のキューは
+        // 手放される。音声のスレッドが指示を受け取れない状態（デバイスが止まった等）でも、
+        // 録音と解析のスレッドを待ち続けることがない。
         let sess = self.st.borrow_mut().session.take();
         if let Some(sess) = sess {
             sess.stop();
         }
-        self.update_buttons()
+        self.stop_measure();
+        self.stop_recording()
     }
 
     fn restart_if_running(&self) -> w::AnyResult<()> {
@@ -930,8 +937,12 @@ impl App {
             handle
         };
         if let Some(h) = handle {
-            // 解析のスレッドの異常は、測定の結果が出ないだけなので無視する。
-            let _ = h.join();
+            // 解析のスレッドは、音声のスレッドがキューを手放すと終わる。音声のスレッドが指示を
+            // 受け取れないときに画面が固まらないよう、待つ時間に上限を置く（あとは自分で終わる）。
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !h.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 
@@ -1508,6 +1519,9 @@ impl App {
         let app = self.clone();
         self.c.wnd.on().wm_close(move || {
             let _ = app.stop();
+            // 欄に入力したまま閉じたときも、その値を保存する（フォーカスが外れるのは保存のあとになるため）。
+            let _ = app.read_shift_text(false);
+            let _ = app.read_shift_text(true);
             app.save_settings_now();
             app.c.wnd.hwnd().DestroyWindow()?;
             Ok(())

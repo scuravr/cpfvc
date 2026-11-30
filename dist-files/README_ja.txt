@@ -48,8 +48,26 @@ OBS Studio 28以降の「アプリケーション音声キャプチャ」で cpf
 
 VRChat、Discordなどで使う
 ------------------------
-CPFVCは仮想マイクを作りません。VB-CABLEなどの仮想オーディオケーブルを自分で入れている場合は、
-「送出」にその入力側（例: CABLE Input）を選び、VRChatなどのマイクに出力側（例: CABLE Output）を選んでください。
+CPFVCは仮想マイクを作りません。仮想オーディオケーブルの「VB-CABLE」（VB-Audio、寄付ウェア）を
+自分で入れて使います。
+
+1. https://vb-audio.com/Cable/ からVB-CABLEをダウンロードし、zipを展開します。
+   VBCABLE_Setup_x64.exe を「管理者として実行」で起動し、「Install Driver」を押して、
+   Windowsを再起動します。
+   （インストールのあと、Windowsの既定のデバイスがVB-CABLEに変わっていることがあります。
+     その場合は、「設定」→「システム」→「サウンド」で、普段のヘッドホンとマイクに戻してください）
+2. CPFVCの「入力」にマイク、「モニター」にヘッドホン、「送出」に「CABLE Input」を選び、
+   「開始」を押します。
+3. VRChatの設定のマイク（Microphone）や、Discordの「音声・ビデオ」の「入力デバイス」で、
+   「CABLE Output」を選びます。
+
+- 自分の声を聞かずに送るだけにしたいときは、「モニター: オン」のボタンでモニターをオフにします。
+- CPFVCを止めている間は、CABLE Outputは無音になります。使わないときは、マイクを普段のものに戻して
+  ください。
+- VB-CABLEを外すときは、VBCABLE_Setup_x64.exe を管理者として実行し、「Remove Driver」を押して、
+  Windowsを再起動します。
+
+くわしい手順は https://github.com/scuravr/cpfvc/blob/main/docs/vb-cable.md にあります。
 
 
 設定と撤去
